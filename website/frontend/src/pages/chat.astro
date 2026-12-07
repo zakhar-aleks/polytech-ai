@@ -124,7 +124,14 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     // Decrypt any ciphertext bubbles under root (each exactly once) + handle termination.
     // decrypted plaintext of each AI bubble (client-side only, for copy/TTS)
     const bubbleText = new WeakMap<HTMLElement, string>();
-    loadPrefs().then((p) => { slowOn = p.slowAudio; document.querySelectorAll<HTMLButtonElement>('[data-act="slow"]').forEach((b) => b.setAttribute('aria-pressed', String(slowOn))); });
+    const applySlowPref = (p: Awaited<ReturnType<typeof loadPrefs>>) => {
+      slowOn = p.slowAudio;
+      if (speaking instanceof HTMLAudioElement) speaking.playbackRate = slowOn ? 0.7 : 1;
+      document.querySelectorAll<HTMLButtonElement>('[data-act="slow"]').forEach((b) => b.setAttribute('aria-pressed', String(slowOn)));
+    };
+    loadPrefs().then(applySlowPref);
+    // keep in sync when the toggle changes in the accessibility panel
+    window.addEventListener('polytech-prefs-changed', () => { loadPrefs().then(applySlowPref); });
 
     function addActions(el: HTMLElement) {
       if (el.querySelector('.msg-actions')) return;
@@ -296,6 +303,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'uk-UA';
+      u.rate = slowOn ? 0.7 : 1;
       const v = speechSynthesis.getVoices().find((v) => v.lang.startsWith('uk'));
       if (v) u.voice = v;
       u.onend = () => { speaking = null; btn.classList.remove('on'); };
