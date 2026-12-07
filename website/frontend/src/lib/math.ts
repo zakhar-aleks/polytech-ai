@@ -1,3 +1,19 @@
+/** Normalize math delimiters on the RAW answer: models sometimes emit bare LaTeX
+ *  (no $ signs) or \(...\) / \[...\]. Wrap such lines so KaTeX can find them. */
+export function wrapBareLatex(s: string): string {
+  return s
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_m, t) => `$${t}$`)
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_m, t) => `$$${t}$$`)
+    .split('\n')
+    .map((ln) => {
+      if (ln.includes('$') || !/\\[a-zA-Z]+/.test(ln)) return ln;
+      // wrap the whole line (keeping any list/heading marker outside the math)
+      const m = ln.match(/^(\s*(?:[-*+]|\d+[.)]|#{1,6})\s+)?(.*)$/);
+      return `${m?.[1] || ''}$${(m?.[2] || ln).trim()}$`;
+    })
+    .join('\n');
+}
+
 /** Render LaTeX math ($...$ inline, $$...$$ display) in already-safe HTML using KaTeX.
  *  KaTeX is dynamically imported so the ~270KB lib loads only when math is present. */
 export async function renderMathInHtml(html: string): Promise<string> {
