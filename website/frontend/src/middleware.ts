@@ -3,14 +3,10 @@ import { defineMiddleware } from 'astro:middleware';
 /** Maximum-security HTTP headers on every page/API response. */
 export const onRequest = defineMiddleware(async (context, next) => {
   const res = await next();
-  if (res.status === 101) return res;
-  const isChat = context.url.pathname === '/chat' || context.url.pathname === '/chat/';
-  const websocketOrigin = new URL(context.url.origin);
-  websocketOrigin.protocol = context.url.protocol === 'https:' ? 'wss:' : 'ws:';
   res.headers.set('X-Content-Type-Options', 'nosniff');
   res.headers.set('X-Frame-Options', 'DENY');
   res.headers.set('Referrer-Policy', 'no-referrer');
-  res.headers.set('Permissions-Policy', 'camera=(), microphone=' + (isChat ? '(self)' : '()') + ', geolocation=(), payment=()');
+  res.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   res.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
   res.headers.set(
     'Content-Security-Policy',
@@ -21,7 +17,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       "img-src 'self' data:",
       "font-src 'self' data:", // some fonts are inlined as data: URIs by the bundler
       "media-src 'self' blob:", // TTS audio is played from a blob: object URL
-      "connect-src 'self'" + (isChat ? ' ' + websocketOrigin.origin : ''),
+      "connect-src 'self'",
       "frame-ancestors 'none'",
       "base-uri 'none'",
       "form-action 'self'",

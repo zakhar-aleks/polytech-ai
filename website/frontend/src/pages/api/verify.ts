@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
-import { BACKEND_URL, getApiFetcher } from '../../lib/backend';
+import { getApiFetcher } from '../../lib/backend';
 
+const BACKEND_URL = (import.meta.env.BACKEND_URL || process.env.BACKEND_URL || 'http://localhost:3000').replace(/\/$/, '');
 
 /** OTP step 2: verify the code emailed to the @lpnu.ua mailbox, then set the session cookie. */
 export const POST: APIRoute = async (Astro) => {

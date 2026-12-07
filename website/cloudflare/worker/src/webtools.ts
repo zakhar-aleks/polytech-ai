@@ -240,7 +240,7 @@ export async function fetchPage(url: string, maxChars = 8000): Promise<string> {
       }
       return JSON.stringify({ ok: true, url: res.url, kind: 'pdf', text: live.slice(0, Math.max(maxChars, 80000)) });
     }
-    let dbg: { kv: boolean; hasMeta?: boolean; hasText?: boolean; key?: string; err?: string } = { kv: !!KV };
+    let dbg = { kv: !!KV };
     if (KV) {
       try {
         const metaRaw2 = await KV.get(`pdfmeta:${res.url}`);

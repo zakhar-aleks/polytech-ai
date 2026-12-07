@@ -53,17 +53,6 @@ python3 rag/eval/run_eval.py
 тоді `embedding.backend=auto` автоматично підхопить multilingual MiniLM.
 Або вкажіть OpenAI-compatible embeddings endpoint: `POLYTECH_EMBED_BASE_URL=http://localhost:11434/v1` і `embedding.backend="http"`.
 
-## Голосовий Live-режим
-
-Live-режим працює у вебзастосунку Astro з API Worker Cloudflare. Увійдіть під
-обліковим записом `@lpnu.ua`, відкрийте чат і натисніть «Live-режим» біля поля
-введення, потім «Почати розмову». Дозвольте доступ до мікрофона. Щоб перевірити
-перебивання, заговоріть, поки асистент відповідає. Кнопки «Вимкнути мікрофон» і
-«Завершити» керують поточною сесією.
-
-Локальний запуск і конфігурація `DEEPGRAM_API_KEY`, `DEEPGRAM_THINK_URL` та
-опційної `DEEPGRAM_TTS_MODEL` описані в [інструкції для вебзастосунку](website/README.md#live-режим-deepgram).
-
 ## Конфігурація — `config/polytech.json`
 
 | Секція | Що налаштовує |

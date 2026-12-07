@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
-import { bodyLimit } from 'hono/body-limit';
 import { createHash, randomBytes } from 'node:crypto';
 import { search, buildContext, detectLang, Hit } from './rag';
 import { deriveKey, encrypt, decrypt, decryptBytes, EncBlob } from './e2e';
@@ -9,7 +8,6 @@ import BUNDLED_PROMPT from './prompt.gen';
 import { isDanger, isExamCheat, dangerReply, cheatReply } from './danger';
 import { setWebtoolsKV, webSearch, fetchPage } from './webtools';
 import { runChat } from './llm';
-import { completionResponse, openLiveVoice, voiceConfig, voiceTicketSession, VOICE_INSTRUCTIONS, type VoiceEnv } from './live-voice';
 import {
   KEM_ALG, loadServerKeys, publicKeysJson, kemDecapsulate, deriveKeyV2,
   canonicalEncBlob, signCanonical, unb64,
@@ -23,7 +21,7 @@ import {
  * - LLM via Workers AI binding (prompts stay in Cloudflare) or MOCK
  */
 
-interface Env extends VoiceEnv {
+interface Env {
   AI?: any;
   KB?: R2Bucket;
   KV?: KVNamespace;
@@ -41,8 +39,6 @@ interface Env extends VoiceEnv {
   WORKERS_AI_MODEL?: string;
   VOXTRAL_MODEL?: string;
   VOXTRAL_LANG?: string;
-  TTS_MODEL?: string;
-  TTS_VOICE?: string;
   E2E_ENFORCE?: string;
   RAG_TOP_K?: string;
   PROMPT_PATH?: string;
@@ -63,11 +59,7 @@ interface Env extends VoiceEnv {
 }
 
 const app = new Hono<{ Bindings: Env }>();
-const securityHeaders = secureHeaders();
-app.use('*', (c, next) =>
-  c.req.path === '/voice/live' && c.req.header('Upgrade')?.toLowerCase() === 'websocket'
-    ? next()
-    : securityHeaders(c, next));
+app.use('*', secureHeaders());
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})$/;
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -264,60 +256,14 @@ async function auth(c: any): Promise<string | null> {
   if (!token) return null;
   // fail closed: without the KV binding we cannot verify the session or the
   // denylist, so no token is accepted (a missing binding must never disable auth)
-  return await sessionActive(c.env, sha256(token)) ? token : null;
-}
-
-async function sessionActive(env: Env, hash: string) {
-  if (!env.KV) return false;
+  if (!c.env.KV) return null;
   // revoked sessions land on a denylist (KV deletes are eventually consistent,
   // so a tombstone key is the reliable signal) plus the session key is removed
-  if (await env.KV.get(`blocked:sess:${hash}`)) return false;
-  return !!(await env.KV.get(`sess:${hash}`));
+  if (await c.env.KV.get(`blocked:sess:${sha256(token)}`)) return null;
+  const email = await c.env.KV.get(`sess:${sha256(token)}`);
+  if (!email) return null;
+  return token;
 }
-
-app.get('/voice/live', async (c) => {
-  if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'Expected WebSocket upgrade' }, 426);
-  const token = await auth(c);
-  if (!token) return c.json({ error: 'Missing session' }, 401);
-  const voice = voiceConfig(c.env);
-  if (!voice) return c.json({ error: 'Live voice unavailable' }, 503);
-  const sessionHash = sha256(token);
-  if (!(await rateLimit(c.env, 'live-voice:' + sessionHash, 6, 60))) return c.json({ error: 'Too many connections' }, 429);
-  const [keys, prompt] = await Promise.all([
-    loadServerKeys(c.env.KV, { kem: c.env.PQC_KEM_SK, sig: c.env.PQC_SIG_SK }),
-    loadPrompt(c.env),
-  ]);
-  return openLiveVoice(voice, token, sessionHash, keys, prompt);
-});
-
-app.post('/voice/live/think', bodyLimit({ maxSize: 128 * 1024 }), async (c) => {
-  const voice = voiceConfig(c.env);
-  const hash = voice && voiceTicketSession(voice.apiKey, c.req.header('Authorization') || '');
-  if (!hash || !(await sessionActive(c.env, hash))) return c.json({ error: 'Invalid voice session' }, 401);
-  // Only Deepgram receives the signed, expiring callback credential.
-  const body = await c.req.json().catch(() => null);
-  if (!Array.isArray(body?.messages)) return c.json({ error: 'Missing messages' }, 400);
-  const messages = body.messages
-    .filter((entry: unknown): entry is ChatTurn => {
-      if (!entry || typeof entry !== 'object') return false;
-      const turn = entry as Partial<ChatTurn>;
-      return (turn.role === 'user' || turn.role === 'assistant') && typeof turn.content === 'string';
-    })
-    .slice(-9)
-    .map((turn: ChatTurn) => ({ role: turn.role, content: turn.content.trim().slice(0, 4000) }));
-  const message = messages.pop();
-  if (message?.role !== 'user' || !message.content) return c.json({ error: 'Missing user message' }, 400);
-  const result = await answerChat(c.env, hash, message.content, messages, true);
-  const spoken = result.answer
-    .replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
-    .replace(/https?:\/\/\S+/g, '')
-    .replace(/^\s*(?:#{1,6}|[-*]|\d+\.)\s+/gm, '')
-    .replace(/[*_~`]/g, '')
-    .replace(/\p{Extended_Pictographic}/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return completionResponse(spoken || 'Спробуйте сформулювати запитання інакше.', body.stream === true);
-});
 
 /** Voice input: E2E-encrypted audio (v1 AES-GCM blob) -> Mistral Voxtral Mini STT -> encrypted transcript.
  *  Audio never leaves the browser unencrypted; the server only ever sees ciphertext. */
@@ -477,44 +423,36 @@ app.post('/chat', async (c) => {
     return body.enc ? c.json({ enc: encrypt(key, payload) }) : c.json(JSON.parse(payload));
   };
 
-  return respond(await answerChat(c.env, sha256(token), message, history));
-});
-
-type ChatTurn = { role: string; content: string };
-
-async function answerChat(env: Env, sessionHash: string, message: string, history: ChatTurn[], voice = false) {
-  const lang = voice ? 'uk' : detectLang(message);
+  const lang = detectLang(message);
 
   // DANGER GUARD: harm/illegal requests -> red termination, session revoked, no LLM, no sources.
   if (isDanger(message)) {
-    if (env.KV) {
+    if (c.env.KV) {
       // tombstone (reliable despite KV eventual consistency) + best-effort delete
-      await env.KV.put(`blocked:sess:${sessionHash}`, '1', { expirationTtl: 3600 }).catch(() => void 0);
-      await env.KV.delete(`sess:${sessionHash}`).catch(() => void 0);
+      await c.env.KV.put(`blocked:sess:${sha256(token)}`, '1', { expirationTtl: 3600 }).catch(() => void 0);
+      await c.env.KV.delete(`sess:${sha256(token)}`).catch(() => void 0);
     }
     const d = dangerReply(lang);
-    return { ...d, sources: [], toolCalls: [], lang };
+    return respond({ ...d, sources: [], toolCalls: [], lang });
   }
 
   // EXAM/TEST CHEATING: refuse (no termination) — but offer prep help.
   if (isExamCheat(message)) {
     const cr = cheatReply(lang);
-    return { ...cr, sources: [], toolCalls: [], lang };
+    return respond({ ...cr, sources: [], toolCalls: [], lang });
   }
 
   // Scope is enforced by the system prompt only — the deterministic off-topic
   // decline was removed (false positives on legit study questions like
   // "як підготуватись…"). Danger guard below stays: deterministic, no LLM call.
 
-  setWebtoolsKV(env.KV as any);
-  const index = await loadIndex(env);
-  const hits: Hit[] = index ? search(index, message, parseInt(env.RAG_TOP_K || '6', 10)) : [];
+  setWebtoolsKV(c.env.KV as any);
+  const index = await loadIndex(c.env);
+  const hits: Hit[] = index ? search(index, message, parseInt(c.env.RAG_TOP_K || '6', 10)) : [];
   const sources = [...new Set(hits.flatMap((h) => h.sources))];
-  const prompt = await loadPrompt(env);
+  const prompt = await loadPrompt(c.env);
 
-  const toolCalls: { name: string; args: Record<string, string | number | boolean>; ok: boolean; resultPreview?: string }[] = [
-    { name: 'kb_search', args: { query: message, k: parseInt(env.RAG_TOP_K || '6', 10) }, ok: true },
-  ];
+  const toolCalls = [{ name: 'kb_search', args: { query: message, k: parseInt(c.env.RAG_TOP_K || '6', 10) }, ok: true }];
 
   // DETERMINISTIC live lookup for current-info questions (session/exam dates, schedules,
   // deadlines…): don't rely on the small model to call tools — fetch official lpnu.ua
@@ -557,11 +495,9 @@ async function answerChat(env: Env, sessionHash: string, message: string, histor
   }
 
   let answer: string;
-  const hasLlm = !!env.AI || !!(env.MISTRAL_API_KEY || env.LLM_API_KEY || env.NVIDIA_API_KEY || env.NVIDIA_API);
-  if (env.MOCK === '1' || !hasLlm) {
-    answer = voice
-      ? (hits.length ? 'У базі знань є матеріали за вашим запитом. Це тестовий голосовий режим.' : 'У базі знань нічого не знайдено. Це тестовий голосовий режим.')
-      : `[MOCK LLM — worker agent loop]\nЗапит: ${message}\n\nЗнайдено фрагментів KB: ${hits.length} (${hits.map((h) => h.doc_id).join(', ')})`;
+  const hasLlm = !!c.env.AI || !!(c.env.MISTRAL_API_KEY || c.env.LLM_API_KEY || c.env.NVIDIA_API_KEY || c.env.NVIDIA_API);
+  if (c.env.MOCK === '1' || !hasLlm) {
+    answer = `[MOCK LLM — worker agent loop]\nЗапит: ${message}\n\nЗнайдено фрагментів KB: ${hits.length} (${hits.map((h) => h.doc_id).join(', ')})`;
   } else {
     // condensed recap of the current dialog, delivered as its OWN system message
     // right before the conversation (small models weight context near the last
@@ -578,7 +514,7 @@ async function answerChat(env: Env, sessionHash: string, message: string, histor
     const sys = `${prompt}\n\nКОНТЕКСТ З БАЗИ ЗНАНЬ ЛПНУ:\n\n${buildContext(hits)}` +
       (liveContext
         ? `\n\nАКТУАЛЬНІ ДАНІ З ОФІЦІЙНИХ ДЖЕРЕЛ lpnu.ua (зібрано наживо сьогодні, ${new Date().toISOString().slice(0, 10)}):\n\n${liveContext.slice(0, 60000)}\n\nВідповідай на основі цього блоку, наводь конкретні дати й посилання.`
-        : '') + (voice ? '\n\n' + VOICE_INSTRUCTIONS : '');
+        : '');
     const messages: any[] = [
       { role: 'system', content: sys },
       ...(recapMsg ? [recapMsg] : []),
@@ -589,27 +525,26 @@ async function answerChat(env: Env, sessionHash: string, message: string, histor
     // above (forced lookup) and injected into the system context, so the model does
     // NOT get tools — reasoning models like large-4 otherwise loop tool calls and
     // return thinking-only (empty) answers, wasting tokens.
-    const maxTokens = parseInt(env.LLM_MAX_TOKENS || '2048', 10);
+    const maxTokens = parseInt(c.env.LLM_MAX_TOKENS || '2048', 10);
     try {
-      let res = await runChat(env, { maxTokens, messages });
+      let res = await runChat(c.env, { maxTokens, messages });
       if (!res.content) {
         // reasoning model answered with a thinking-only part — one plain retry
-        res = await runChat(env, {
+        res = await runChat(c.env, {
           maxTokens,
           messages: [...messages, { role: 'user', content: 'Дай відповідь студенту простим текстом, на основі наявного контексту.' }],
         });
       }
-      answer = res.content || (voice ? 'Спробуйте уточнити запитання.' : '(порожня відповідь моделі)');
+      answer = res.content || '(порожня відповідь моделі)';
     } catch (e) {
       // upstream LLM failure (quota/timeout/5xx) — graceful encrypted error, not a raw 500
       const why = String((e as any)?.message || e).slice(0, 160);
-      return {
-        answer: voice ? 'Не вдалося отримати відповідь. Спробуйте ще раз за хвилину.' :
-          `⚠️ Не вдалося отримати відповідь від моделі (${why}). Спробуйте ще раз за хвилину — або уточніть запитання.`,
+      return respond({
+        answer: `⚠️ Не вдалося отримати відповідь від моделі (${why}). Спробуйте ще раз за хвилину — або уточніть запитання.`,
         sources: [],
         toolCalls,
         lang,
-      };
+      });
     }
   }
 
@@ -617,7 +552,7 @@ async function answerChat(env: Env, sessionHash: string, message: string, histor
   // cited nothing, fall back to the single strongest hit's source — never dump all.
   const cited = sources.filter((u) => answer.includes(u));
   const usedSources = cited.length ? cited : sources.slice(0, 1);
-  return { answer, sources: usedSources, toolCalls, lang };
-}
+  return respond({ answer, sources: usedSources, toolCalls, lang });
+});
 
 export default app;

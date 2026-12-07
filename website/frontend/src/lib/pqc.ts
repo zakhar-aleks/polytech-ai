@@ -55,14 +55,14 @@ export function encapsulate(kemPkB64: string): { ct: string; secret: Uint8Array 
 }
 
 /** Hybrid v2 AES-256-GCM key from session token + ML-KEM shared secret. */
-export async function deriveKeyV2(token: string, pqSecret: Uint8Array, kemCt: Uint8Array, info = E2E_V2_INFO): Promise<CryptoKey> {
+export async function deriveKeyV2(token: string, pqSecret: Uint8Array, kemCt: Uint8Array): Promise<CryptoKey> {
   const tokenHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
   const ikm = new Uint8Array(tokenHash.length + pqSecret.length);
   ikm.set(tokenHash, 0);
   ikm.set(pqSecret, tokenHash.length);
   const base = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(kemCt), info: new TextEncoder().encode(info) },
+    { name: 'HKDF', hash: 'SHA-256', salt: kemCt, info: new TextEncoder().encode(E2E_V2_INFO) },
     base,
     { name: 'AES-GCM', length: 256 },
     false,

@@ -2,7 +2,7 @@
  * Runs only in Astro server code. Prefers the Cloudflare service binding
  * (env.API) when present; falls back to the public BACKEND_URL. */
 
-const BACKEND_URL = (import.meta.env.BACKEND_URL || 'http://localhost:3000').replace(/\/$/, '');
+const BACKEND_URL = (import.meta.env.BACKEND_URL || process.env.BACKEND_URL || 'http://localhost:3000').replace(/\/$/, '');
 
 export { BACKEND_URL };
 

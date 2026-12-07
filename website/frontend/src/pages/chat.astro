@@ -2,8 +2,7 @@
 import MainLayout from '../layouts/MainLayout.astro';
 import 'katex/dist/katex.min.css';
 
-// Serve with the microphone and same-origin WebSocket permissions for this request.
-export const prerender = false;
+export const prerender = true; // static shell — auth is enforced by /api/* (cookie) and checked client-side below
 ---
 <MainLayout title="Чат" loggedIn={true}>
   <div class="chat-shell">
@@ -30,23 +29,10 @@ export const prerender = false;
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
       </button>
 
-      <section class="live-voice" id="live-voice" aria-label="Live-режим" hidden>
-        <p id="live-voice-disclosure">Для розпізнавання та синтезу мовлення аудіо обробляє Deepgram.</p>
-        <p id="live-voice-status" role="status" aria-live="polite"></p>
-        <div class="live-voice-actions">
-          <button type="button" id="live-voice-start" aria-describedby="live-voice-disclosure">Почати розмову</button>
-          <button type="button" id="live-voice-mute" aria-pressed="false" hidden>Вимкнути мікрофон</button>
-          <button type="button" id="live-voice-stop" hidden>Завершити</button>
-        </div>
-      </section>
-
       <form class="composer" id="chat-form" aria-label="Нове повідомлення">
         <textarea id="msg-input" name="message" placeholder="Запитання про навчання…" rows="1" autofocus aria-label="Повідомлення"></textarea>
         <button class="rec" type="button" id="rec-btn" aria-label="Голосовий ввід" title="Диктуйте запитання">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/></svg>
-        </button>
-        <button class="rec" type="button" id="live-voice-toggle" aria-label="Live-режим" aria-controls="live-voice" aria-expanded="false" title="Live-режим">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/></svg>
         </button>
         <button class="send" type="submit" aria-label="Надіслати" disabled>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
@@ -60,9 +46,6 @@ export const prerender = false;
     import { renderMathInHtml } from '../lib/math';
     import { fetchPqcKeys } from '../lib/pqc';
     import { loadPrefs, savePrefs } from '../lib/prefs';
-    import { initLiveVoice } from '../lib/live-voice';
-
-    const stopLiveVoice = initLiveVoice();
 
     // Static page: bounce to /login if there is no valid session (API routes stay guarded server-side).
     fetch('/api/me').then((r) => r.json()).then((d) => { if (!d?.authenticated) { localStorage.removeItem('polytech-chat-v1'); location.replace('/login'); } }).catch(() => {});
@@ -73,7 +56,6 @@ export const prerender = false;
 
     // Danger termination: red banner, lock the chat, revoke the session client-side, redirect.
     async function handleTermination(el: HTMLElement, answer: string) {
-      stopLiveVoice();
       el.classList.add('danger');
       el.innerHTML = await renderMathInHtml(renderSafe(answer));
       bubbleText.set(el, answer);
@@ -324,7 +306,7 @@ export const prerender = false;
       return Uint8Array.from(atob(payload.audio), (c) => c.charCodeAt(0));
     };
     const playAudio = (bin: Uint8Array, signal: AbortSignal, onTick?: (progress: number) => void) => new Promise<void>((resolve) => {
-      const url = URL.createObjectURL(new Blob([new Uint8Array(bin)], { type: 'audio/mpeg' }));
+      const url = URL.createObjectURL(new Blob([bin], { type: 'audio/mpeg' }));
       const audio = new Audio(url);
       audio.playbackRate = slowOn ? 0.7 : 1;
       speaking = audio;

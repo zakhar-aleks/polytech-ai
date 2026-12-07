@@ -97,7 +97,7 @@ export async function savePrefs(p: Prefs): Promise<void> {
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, te.encode(JSON.stringify(p)));
       const b64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)));
-      localStorage.setItem(LS_BLOB, JSON.stringify({ iv: b64(iv.buffer), ct: b64(ct) }));
+      localStorage.setItem(LS_BLOB, JSON.stringify({ iv: b64(iv), ct: b64(ct) }));
     }
     // 1-byte pre-paint hint — unless the user opted out of even that
     if (p.font === 'dyslexia' && !p.noHint) localStorage.setItem(LS_HINT, '1');

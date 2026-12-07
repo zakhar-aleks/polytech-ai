@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
-import { BACKEND_URL, getApiFetcher } from '../../lib/backend';
+import { getApiFetcher } from '../../lib/backend';
 
+const BACKEND_URL = (import.meta.env.BACKEND_URL || process.env.BACKEND_URL || 'http://localhost:3000').replace(/\/$/, '');
 
 /** OTP step 1: ask the API to email a 6-digit code to the @lpnu.ua address. */
 export const POST: APIRoute = async (Astro) => {

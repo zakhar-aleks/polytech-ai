@@ -7,11 +7,6 @@
 # and never exposes the code.
 EXPOSE_DEVCODE = "true"
 
-# Voice Agent API and the public HTTPS callback on this API Worker.
-# DEEPGRAM_API_KEY = ""
-# DEEPGRAM_THINK_URL = "https://your-tunnel.example/voice/live/think"
-# DEEPGRAM_TTS_MODEL = "flux-solomiya-uk"
-
 # Mock LLM answers without any external calls (fast UI testing):
 # MOCK = "1"
 

@@ -41,8 +41,7 @@ const updated = '7 грудня 2026';
     </ul>
 
     <h2>6. Підпроцесори</h2>
-    <p><b>Mistral AI</b> обробляє запити до моделі, голосовий ввід і озвучування окремих повідомлень. Дивіться <a href="https://legal.mistral.ai/terms/privacy-policy" rel="noopener">політику приватності</a> та <a href="https://legal.mistral.ai/terms" rel="noopener">умови</a> Mistral AI.</p>
-    <p>Після запуску Live-режиму <b>Deepgram</b> отримує аудіо для розпізнавання мовлення й текст відповідей для озвучування. Аудіопотік зашифровано між браузером і Polytech AI. Сервер розшифровує його в пам’яті та передає Deepgram захищеним з’єднанням. Polytech AI не зберігає аудіо й транскрипти цієї сесії та вимикає їх використання для поліпшення моделей Deepgram. Дивіться <a href="https://developers.deepgram.com/trust-security/your-data" rel="noopener">умови обробки даних Deepgram</a>.</p>
+    <p>Єдиний підпроцесор — <b>Mistral AI</b> (генерація відповідей, розпізнавання мовлення, озвучування). Він отримує лише розшифрований у пам'яті текст запиту під час обробки і не зберігає його та не навчається на ньому (zero-data-retention за умовами API — <a href="https://legal.mistral.ai/terms/privacy-policy" rel="noopener">політика приватності</a>, <a href="https://legal.mistral.ai/terms" rel="noopener">умови</a> Mistral AI). Інших підпроцесорів (аналітика, реклама) немає.</p>
 
     <h2>7. Cookies та локальне сховище</h2>
     <p>Трекінгових cookie немає. Сесійний токен — у httpOnly-cookie (зникає при закритті вкладки).</p>

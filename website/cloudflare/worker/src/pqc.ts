@@ -47,9 +47,9 @@ export function publicKeysJson(k: ServerKeys) {
 }
 
 /** Hybrid v2 key: HKDF-SHA256(SHA-256(token) || pqSecret, salt=kemCt, info=v2). */
-export function deriveKeyV2(sessionToken: string, pqSecret: Uint8Array, kemCt: Uint8Array, info = E2E_V2_INFO): Buffer {
+export function deriveKeyV2(sessionToken: string, pqSecret: Uint8Array, kemCt: Uint8Array): Buffer {
   const ikm = Buffer.concat([createHash('sha256').update(sessionToken, 'utf8').digest(), Buffer.from(pqSecret)]);
-  return Buffer.from(hkdfSync('sha256', ikm, Buffer.from(kemCt), info, 32));
+  return Buffer.from(hkdfSync('sha256', ikm, Buffer.from(kemCt), E2E_V2_INFO, 32));
 }
 
 export function kemEncapsulate(kemPkB64: string): { ct: string; secret: Uint8Array } {
