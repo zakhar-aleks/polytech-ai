@@ -20,3 +20,5 @@
   Cache-Control: no-cache
 /account
   Cache-Control: no-cache
+/accessibility
+  Cache-Control: no-cache
