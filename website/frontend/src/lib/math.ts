@@ -3,11 +3,15 @@ import { esc, renderBlocks } from './render';
 /** Normalize math delimiters on the RAW answer: models sometimes emit bare LaTeX
  *  (no $ signs) or \(...\) / \[...\]. Wrap such lines so KaTeX can find them. */
 export function wrapBareLatex(s: string): string {
+  let inBlock = false;
   return s
     .replace(/\\\(([\s\S]+?)\\\)/g, (_m, t) => `$${t}$`)
     .replace(/\\\[([\s\S]+?)\\\]/g, (_m, t) => `$$${t}$$`)
     .split('\n')
     .map((ln) => {
+      // do not touch lines inside a $$...$$ display block — wrapping them in $...$ corrupts the TeX
+      if (inBlock) { if (/\$\$/.test(ln)) inBlock = false; return ln; }
+      if (/^\s*\$\$/.test(ln)) { inBlock = true; return ln; }
       if (ln.includes('$') || !/\\[a-zA-Z]+/.test(ln)) return ln;
       // wrap the whole line (keeping any list/heading marker outside the math)
       const m = ln.match(/^(\s*(?:[-*+]|\d+[.)]|#{1,6})\s+)?(.*)$/);
