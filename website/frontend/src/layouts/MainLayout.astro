@@ -70,6 +70,7 @@ const { title, loggedIn, description } = Astro.props;
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="7.6" r="1.7" fill="currentColor" stroke="none"/><path d="M7.2 10.2c3.2.9 6.4.9 9.6 0"/><path d="M12 11.6v3.2"/><path d="m12 14.8-2.4 4"/><path d="m12 14.8 2.4 4"/></svg>
         </button>
                     <a href="/chat">Чат</a>
+          <a href="/account">Акаунт</a>
           {loggedIn
             ? <a class="btn small" href="/api/logout" onclick="event.preventDefault(); sessionStorage.removeItem('polytech_token'); fetch('/api/logout',{method:'POST'}).then(()=>location.href='/');">Вийти</a>
             : <a class="btn small" href="/login">Увійти</a>}
