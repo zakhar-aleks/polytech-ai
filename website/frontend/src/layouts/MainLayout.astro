@@ -78,13 +78,22 @@ const { title, loggedIn, description } = Astro.props;
     </header>
     <script>
       // Pages are static, so the nav auth state is synced client-side on every page.
-      fetch('/api/me').then((r) => r.json()).then((d) => {
+      fetch('/api/me').then((r) => r.json()).then(async (d) => {
         const login = document.getElementById('nav-login');
         const logout = document.getElementById('nav-logout');
         if (!login || !logout) return;
         const on = !!d?.authenticated;
         login.hidden = on;
         logout.hidden = !on;
+        // tab was closed → sessionStorage token is gone but the cookie session is alive:
+        // re-issue the token so E2E encryption keeps working instead of silently failing
+        if (on && !sessionStorage.getItem('polytech_token')) {
+          try {
+            const r = await fetch('/api/token');
+            const t = await r.json();
+            if (t?.token) sessionStorage.setItem('polytech_token', t.token);
+          } catch { /* next page load retries */ }
+        }
       }).catch(() => {});
     </script>
     <main id="main">
