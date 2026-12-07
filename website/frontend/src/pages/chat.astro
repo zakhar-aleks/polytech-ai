@@ -43,7 +43,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
 
   <script>
     import { encryptText, decryptText, encryptBytes, decryptBytes, encryptTextV2, decryptTextV2, renderSafe } from '../lib/crypto';
-    import { renderMathInHtml } from '../lib/math';
+    import { renderMathInHtml, wrapBareLatex } from '../lib/math';
     import { fetchPqcKeys } from '../lib/pqc';
     import { loadPrefs, savePrefs, applyPrefs } from '../lib/prefs';
 
@@ -57,7 +57,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     // Danger termination: red banner, lock the chat, revoke the session client-side, redirect.
     async function handleTermination(el: HTMLElement, answer: string) {
       el.classList.add('danger');
-      el.innerHTML = await renderMathInHtml(renderSafe(answer));
+      el.innerHTML = await renderMathInHtml(renderSafe(wrapBareLatex(answer)));
       bubbleText.set(el, answer);
       addActions(el);
       const overlay = document.createElement('div');
@@ -464,7 +464,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
             const sourcesHtml = n
               ? `<details class="sources"><summary>Джерела (${n})</summary>${(payload.sources as string[]).map((s) => `<a href="${s}" target="_blank" rel="noopener noreferrer nofollow">${s}</a>`).join('')}</details>`
               : '';
-            el.innerHTML = (await renderMathInHtml(renderSafe(ans))) + sourcesHtml;
+            el.innerHTML = (await renderMathInHtml(renderSafe(wrapBareLatex(ans)))) + sourcesHtml;
           } else {
             el.textContent = ans;
           }
@@ -483,7 +483,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
               const v2ct2 = el.dataset.v2ct || '';
               const v2sec2 = el.dataset.v2sec ? Uint8Array.from(atob(el.dataset.v2sec), (c) => c.charCodeAt(0)) : new Uint8Array();
               const payload2 = JSON.parse(await decryptTextV2(blob2, encSig, pqcKeys, { ct: v2ct2, secret: v2sec2 }));
-              el.innerHTML = await renderMathInHtml(renderSafe(payload2.answer || ''));
+              el.innerHTML = await renderMathInHtml(renderSafe(wrapBareLatex(payload2.answer || '')));
               bubbleText.set(el, String(payload2.answer || ''));
               addActions(el);
               continue;

@@ -68,7 +68,7 @@ export function renderSafe(s: string): string {
       if (tbl) out.push(tbl);
       continue;
     }
-    if ((m = ln.match(/^(#{1,4})\s+(.*)$/))) {
+    if ((m = ln.match(/^(#{1,6})\s+(.*)$/))) {
       flushPara(); flushList();
       const lvl = Math.min(m[1].length + 2, 6);
       out.push(`<h${lvl}>${mdInline(m[2])}</h${lvl}>`);
