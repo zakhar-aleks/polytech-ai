@@ -5,6 +5,14 @@ import 'katex/dist/katex.min.css';
 export const prerender = true; // static shell — auth is enforced by /api/* (cookie) and checked client-side below
 ---
 <MainLayout title="Чат" loggedIn={true}>
+  <style>
+    /* chat page is an app shell: bound the layout chain so #messages is the scroller
+       (otherwise the document scrolls and the to-bottom arrow listener never fires).
+       overflow:hidden goes on <main>, NOT on html/body — locking body breaks iOS Safari scrolling. */
+    html, body { height: 100%; }
+    main { min-height: 0; overflow: hidden; }
+    #messages { overscroll-behavior: contain; }
+  </style>
   <div class="chat-shell">
     <div class="chat-inner">
       <!-- Turtle slow icon. Source: https://www.svgrepo.com/svg/307448/turtle-slow-slowly/
