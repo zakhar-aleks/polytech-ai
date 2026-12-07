@@ -96,6 +96,7 @@ html[data-simplify="on"] .to-bottom { display: none; }
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; padding: 0; overflow-x: clip; }
 body {
   background: var(--paper);

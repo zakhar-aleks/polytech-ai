@@ -71,12 +71,22 @@ const { title, loggedIn, description } = Astro.props;
         </button>
                     <a href="/chat">Чат</a>
           <a href="/account">Акаунт</a>
-          {loggedIn
-            ? <a class="btn small" href="/api/logout" onclick="event.preventDefault(); sessionStorage.removeItem('polytech_token'); fetch('/api/logout',{method:'POST'}).then(()=>location.href='/');">Вийти</a>
-            : <a class="btn small" href="/login">Увійти</a>}
+          <a class="btn small" id="nav-login" href="/login">Увійти</a>
+          <a class="btn small" id="nav-logout" href="/api/logout" hidden onclick="event.preventDefault(); sessionStorage.removeItem('polytech_token'); fetch('/api/logout',{method:'POST'}).then(()=>location.href='/');">Вийти</a>
         </nav>
       </div>
     </header>
+    <script>
+      // Pages are static, so the nav auth state is synced client-side on every page.
+      fetch('/api/me').then((r) => r.json()).then((d) => {
+        const login = document.getElementById('nav-login');
+        const logout = document.getElementById('nav-logout');
+        if (!login || !logout) return;
+        const on = !!d?.authenticated;
+        login.hidden = on;
+        logout.hidden = !on;
+      }).catch(() => {});
+    </script>
     <main id="main">
       <slot />
     </main>

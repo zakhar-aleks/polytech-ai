@@ -10,7 +10,14 @@ const loggedIn = !!getSessionToken(Astro);
     <div class="rule"></div>
     <h1>Polytech AI</h1>
     <p class="lead">Асистент студентів НУЛП: розклад, іспити, стипендії, гуртожитки, Erasmus+ — з офіційних джерел університету. Доступ лише для @lpnu.ua.</p>
-    <a class="btn" href={loggedIn ? '/chat' : '/login'}>{loggedIn ? 'До чату →' : 'Увійти через @lpnu.ua'}</a>
+    <a class="btn" id="hero-cta" href="/login">Увійти через @lpnu.ua</a>
+    <script>
+      // Static page — sync the hero CTA with the real session state.
+      fetch('/api/me').then((r) => r.json()).then((d) => {
+        const cta = document.getElementById('hero-cta');
+        if (cta && d?.authenticated) { cta.setAttribute('href', '/chat'); cta.textContent = 'До чату →'; }
+      }).catch(() => {});
+    </script>
     <div class="hero-points">
       <span><i></i>Відповіді з бази знань lpnu.ua</span>
       <span><i></i>Академічна доброчесність</span>
