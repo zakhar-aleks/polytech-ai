@@ -429,10 +429,12 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
           // so decryption never depends on shared mutable state
           const v2ct = el.dataset.v2ct || '';
           const v2sec = el.dataset.v2sec ? Uint8Array.from(atob(el.dataset.v2sec), (c) => c.charCodeAt(0)) : new Uint8Array();
+          // AI payloads are JSON; persisted user messages are raw strings — accept both
+          const parseMaybe = (s: string): any => { try { return JSON.parse(s); } catch { return s; } };
           const payload =
             encV === '2' && pqcKeys && v2ct
-              ? JSON.parse(await decryptTextV2(blob, encSig, pqcKeys, { ct: v2ct, secret: v2sec })) // verifies ML-DSA-65 sig first
-              : JSON.parse(await decryptText(blob));
+              ? parseMaybe(await decryptTextV2(blob, encSig, pqcKeys, { ct: v2ct, secret: v2sec })) // verifies ML-DSA-65 sig first
+              : parseMaybe(await decryptText(blob));
           // user bubbles carry a plain string payload; AI bubbles carry {answer, sources, ...}
           const ans = typeof payload === 'string' ? payload : String(payload.answer || '');
           if (!el.classList.contains('user') && payload.terminated) { handleTermination(el, ans); continue; }
