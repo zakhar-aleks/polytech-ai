@@ -342,9 +342,15 @@ footer.site nav { display: flex; gap: 16px; }
   nav.top a[href="/chat"] { display: none; }
   .btn.small { padding: 6px 10px; font-size: 0.8rem; }
   nav.top .font-toggle { min-width: 38px; height: 30px; }
-  .logo .wordmark { font-size: 0.95rem; }
-  /* only if the font-size pref is huge does the header wrap to a second row */
-  header.site .container { flex-wrap: wrap; height: auto; min-height: 58px; row-gap: 4px; }
+  .logo { min-width: 0; }
+  .logo .wordmark { font-size: 0.95rem; white-space: nowrap; }
+  /* header always stays one row — even with the bigger dyslexia font */
+  header.site .container { flex-wrap: nowrap; height: 58px; row-gap: 0; overflow: hidden; }
+  html[data-font="dyslexia"] .logo .wordmark { font-size: 0.82rem; }
+  html[data-font="dyslexia"] nav.top a, html[data-font="dyslexia"] nav.top .btn.small { font-size: 0.72rem; }
+  /* footer stacks neatly on phones instead of crowding one row */
+  footer.site .container { flex-direction: column; align-items: flex-start; gap: 8px; }
+  footer.site nav { flex-wrap: wrap; gap: 6px 14px; }
   .hero-points { gap: 14px; }
   .chat-shell { padding: 12px 10px 20px; }
   .composer { border-radius: 22px; padding: 8px 8px 8px 16px; align-items: flex-end; }
