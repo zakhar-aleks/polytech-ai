@@ -14,7 +14,9 @@
 html[data-font="dyslexia"] body, html[data-font="dyslexia"] h1, html[data-font="dyslexia"] h2, html[data-font="dyslexia"] .wordmark,
 html[data-font="dyslexia"] input, html[data-font="dyslexia"] textarea, html[data-font="dyslexia"] button, html[data-font="dyslexia"] select {
   font-family: 'Inclusion UKR', 'e-Ukraine', ui-sans-serif, system-ui, sans-serif;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
+  font-size: 1.07em;      /* slightly larger across the board */
+  font-weight: 500;       /* heavier strokes read as higher contrast */
 }
 html[data-font="dyslexia"] .msg p, html[data-font="dyslexia"] .prose p { line-height: 1.75; }
 

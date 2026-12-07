@@ -147,4 +147,7 @@ export function applyPrefs(p: Prefs): void {
   if (p.ruler) el.setAttribute('data-ruler', 'on'); else el.removeAttribute('data-ruler');
   if (p.simplify) el.setAttribute('data-simplify', 'on'); else el.removeAttribute('data-simplify');
   if (p.palette !== 'default') el.setAttribute('data-palette', p.palette); else el.removeAttribute('data-palette');
+  // non-visual prefs still get DOM state so every listener can react in real time
+  if (p.highlight) el.setAttribute('data-highlight', 'on'); else el.removeAttribute('data-highlight');
+  if (p.slowAudio) el.setAttribute('data-slow', 'on'); else el.removeAttribute('data-slow');
 }

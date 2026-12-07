@@ -45,7 +45,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     import { encryptText, decryptText, encryptBytes, decryptBytes, encryptTextV2, decryptTextV2, renderSafe } from '../lib/crypto';
     import { renderMathInHtml } from '../lib/math';
     import { fetchPqcKeys } from '../lib/pqc';
-    import { loadPrefs, savePrefs } from '../lib/prefs';
+    import { loadPrefs, savePrefs, applyPrefs } from '../lib/prefs';
 
     // Static page: bounce to /login if there is no valid session (API routes stay guarded server-side).
     fetch('/api/me').then((r) => r.json()).then((d) => { if (!d?.authenticated) { localStorage.removeItem('polytech-chat-v1'); location.replace('/login'); } }).catch(() => {});
@@ -186,8 +186,8 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       document.querySelectorAll<HTMLButtonElement>('[data-act="slow"]').forEach((b) => b.setAttribute('aria-pressed', String(slowOn)));
     };
     loadPrefs().then(applySlowPref);
-    // keep in sync when the toggle changes in the accessibility panel
-    window.addEventListener('polytech-prefs-changed', () => { loadPrefs().then(applySlowPref); });
+    // keep everything in sync in real time when the accessibility panel changes
+    window.addEventListener('polytech-prefs-changed', () => { loadPrefs().then((p) => { applyPrefs(p); applySlowPref(p); }); });
 
     function addActions(el: HTMLElement) {
       if (el.querySelector('.msg-actions')) return;
