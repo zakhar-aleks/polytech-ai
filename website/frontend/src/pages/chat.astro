@@ -78,7 +78,20 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     let pendingV2: { ct: string; secret: Uint8Array } | null = null;
     async function refreshPqcKeys() { pqcKeys = await fetchPqcKeys(true); }
     // wait for PQC keys before restoring, so v2 bubbles decrypt on the first pass
-    (async () => { try { pqcKeys = await fetchPqcKeys(); } catch { /* v1 fallback */ } await restoreChat(); })();
+    (async () => {
+      try { pqcKeys = await fetchPqcKeys(); } catch { /* v1 fallback */ }
+      // tab reopened: cookie session alive but sessionStorage token gone → re-issue it,
+      // otherwise every encrypted send would fail while the UI looks logged in
+      if (!sessionStorage.getItem('polytech_token')) {
+        try {
+          const r = await fetch('/api/token');
+          const t = await r.json();
+          if (t?.token) sessionStorage.setItem('polytech_token', t.token);
+          else { location.replace('/login'); return; } // server session really is gone
+        } catch { /* offline — let the send path surface the error */ }
+      }
+      await restoreChat();
+    })();
 
     // suggestion chips fill the input
     document.querySelectorAll('.chip').forEach((b) =>
@@ -511,6 +524,13 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         fd.set('encHistory', await encHistoryFor());
         let res = await fetch('/api/chat', { method: 'POST', body: fd });
         let html = await res.text();
+        if (res.status === 401) {
+          // session expired/revoked server-side — don't pretend everything is fine
+          sessionStorage.removeItem('polytech_token');
+          sessionStorage.removeItem(CHAT_KEY);
+          location.replace('/login');
+          return;
+        }
         if (!res.ok && html.includes('Cannot decrypt')) {
           // server keypair rotated since page load — refetch keys, re-encrypt, resend once
           await refreshPqcKeys();
