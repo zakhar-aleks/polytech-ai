@@ -27,8 +27,9 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
       </button>
 
+      <div class="composer-wrap">
+      <div id="typing" class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></div>
       <form class="composer" id="chat-form" aria-label="Нове повідомлення">
-        <div id="typing" class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></div>
         <textarea id="msg-input" name="message" placeholder="Запитання про навчання…" rows="1" autofocus aria-label="Повідомлення"></textarea>
         <button class="rec" type="button" id="rec-btn" aria-label="Голосовий ввід" title="Диктуйте запитання">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/></svg>
@@ -37,6 +38,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
         </button>
       </form>
+      </div>
     </div>
   </div>
 
