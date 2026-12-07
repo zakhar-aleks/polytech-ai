@@ -6,10 +6,12 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
 ---
 <MainLayout title="Чат" loggedIn={true}>
   <style>
-    /* chat page is an app shell: lock the viewport so #messages is the scroller
-       (otherwise the page scrolls and the to-bottom arrow listener never fires) */
-    html, body { height: 100%; overflow: hidden; }
-    main { min-height: 0; }
+    /* chat page is an app shell: bound the layout chain so #messages is the scroller
+       (otherwise the document scrolls and the to-bottom arrow listener never fires).
+       overflow:hidden goes on <main>, NOT on html/body — locking body breaks iOS Safari scrolling. */
+    html, body { height: 100%; }
+    main { min-height: 0; overflow: hidden; }
+    #messages { overscroll-behavior: contain; }
   </style>
   <div class="chat-shell">
     <div class="chat-inner">
