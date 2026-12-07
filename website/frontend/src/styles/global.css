@@ -144,6 +144,16 @@ nav.top .font-toggle:hover::after, nav.top .font-toggle:focus-visible::after {
   border-radius: 6px; white-space: nowrap; pointer-events: none; z-index: 60;
 }
 #a11y-toggle:hover::after, #a11y-toggle:focus-visible::after { left: auto; right: 0; transform: none; } /* rightmost header control — keep tooltip on screen */
+/* tooltips wrap instead of overflowing narrow screens */
+@media (max-width: 480px) {
+  nav.top .font-toggle:hover::after, nav.top .font-toggle:focus-visible::after {
+    white-space: normal; max-width: 72vw; text-align: center; line-height: 1.35;
+  }
+}
+/* on touch devices a tap already activates the button — no sticky tooltip */
+@media (hover: none) {
+  nav.top .font-toggle:hover::after, nav.top .font-toggle:focus-visible::after { content: none; }
+}
 @media (max-width: 560px) { nav.top .font-toggle .font-toggle-label { display: none; } nav.top .font-toggle { padding: 0; } }
 nav.top .font-toggle:hover { color: var(--accent); background: var(--ai-bubble); }
 nav.top .font-toggle[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: var(--navy-ink); }
