@@ -48,7 +48,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     import { loadPrefs, savePrefs } from '../lib/prefs';
 
     // Static page: bounce to /login if there is no valid session (API routes stay guarded server-side).
-    fetch('/api/me').then((r) => r.json()).then((d) => { if (!d?.authenticated) location.replace('/login'); }).catch(() => {});
+    fetch('/api/me').then((r) => r.json()).then((d) => { if (!d?.authenticated) { localStorage.removeItem('polytech-chat-v1'); location.replace('/login'); } }).catch(() => {});
 
     const messages = document.getElementById('messages')!;
     const input = document.getElementById('msg-input') as HTMLTextAreaElement;
@@ -68,7 +68,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       const form = document.getElementById('chat-form') as HTMLFormElement;
       form.querySelectorAll('textarea,button').forEach((b) => ((b as any).disabled = true));
       sessionStorage.removeItem('polytech_token');
-      sessionStorage.removeItem(CHAT_KEY);
+      localStorage.removeItem(CHAT_KEY);
       setTimeout(() => { location.href = '/login?error=' + encodeURIComponent('Сесію завершено з міркувань безпеки.'); }, 4500);
     }
 
@@ -136,12 +136,15 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     // Sent to the worker as a second E2E-encrypted blob, so plaintext never leaves the browser.
     const hist: { role: string; content: string }[] = [];
 
-    // Session-scoped chat snapshot in sessionStorage — CIPHERTEXT ONLY (data-enc bubbles;
-    // user messages are encrypted with the session key before storing). Lives until the tab
-    // closes; cleared on logout / account deletion. Lets history survive in-tab navigation.
+    // Chat snapshot in localStorage — CIPHERTEXT ONLY (data-enc bubbles; user messages are
+    // encrypted with the session key before storing). Survives tab close for as long as the
+    // session lives; guarded by a hash of the session token so a different account on the same
+    // browser never sees undecipherable blobs. Cleared on logout / account deletion / termination.
     const CHAT_KEY = 'polytech-chat-v1';
+    const sha256hex = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), (b) => b.toString(16).padStart(2, '0')).join('');
     async function saveChat() {
       try {
+        const token = sessionStorage.getItem('polytech_token') || '';
         const els = Array.from(messages.querySelectorAll('.msg')) as HTMLElement[];
         const out: string[] = [];
         for (const el of els.slice(-40)) {
@@ -150,24 +153,28 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
           if (el.classList.contains('user')) {
             const t = el.textContent || '';
             if (!t) continue;
-            const encB64 = btoa(JSON.stringify(await encryptText(t))); // v1: key derives from the session token, which lives in the same storage
+            const encB64 = btoa(JSON.stringify(await encryptText(t))); // v1: key derives from the session token
             out.push(`<div class="msg user" data-enc="${encB64}">🔒 розшифровка…</div>`);
           }
         }
-        sessionStorage.setItem(CHAT_KEY, JSON.stringify(out));
-      } catch { /* quota/crypto failure — history just won't survive navigation */ }
+        localStorage.setItem(CHAT_KEY, JSON.stringify({ th: await sha256hex(token), bubbles: out }));
+      } catch { /* quota/crypto failure — history just won't survive */ }
     }
     async function restoreChat() {
       try {
-        const raw = sessionStorage.getItem(CHAT_KEY);
+        const raw = localStorage.getItem(CHAT_KEY);
         if (!raw) return;
-        const arr = JSON.parse(raw);
-        if (!Array.isArray(arr) || !arr.length) return;
-        messages.insertAdjacentHTML('beforeend', arr.join(''));
+        const snap = JSON.parse(raw);
+        const token = sessionStorage.getItem('polytech_token') || '';
+        if (!snap?.bubbles || (await sha256hex(token)) !== snap.th) {
+          localStorage.removeItem(CHAT_KEY); // different/expired session — ciphertext is useless to it
+          return;
+        }
+        messages.insertAdjacentHTML('beforeend', (snap.bubbles as string[]).join(''));
         greet?.remove();
         await decryptBubbles(messages);
         messages.scrollTop = messages.scrollHeight;
-      } catch { try { sessionStorage.removeItem(CHAT_KEY); } catch { /* ignore */ } }
+      } catch { try { localStorage.removeItem(CHAT_KEY); } catch { /* ignore */ } }
     }
 
     // Decrypt any ciphertext bubbles under root (each exactly once) + handle termination.
@@ -527,7 +534,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         if (res.status === 401) {
           // session expired/revoked server-side — don't pretend everything is fine
           sessionStorage.removeItem('polytech_token');
-          sessionStorage.removeItem(CHAT_KEY);
+          localStorage.removeItem(CHAT_KEY);
           location.replace('/login');
           return;
         }

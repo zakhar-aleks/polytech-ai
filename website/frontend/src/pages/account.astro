@@ -85,7 +85,7 @@ export const prerender = true; // static shell; account state resolved client-si
         const r = await fetch('/api/delete-account', { method: 'POST' });
         if (!r.ok) throw new Error('delete failed');
         sessionStorage.removeItem('polytech_token');
-        sessionStorage.removeItem('polytech-chat-v1');
+        localStorage.removeItem('polytech-chat-v1');
         location.href = '/?deleted=1';
       } catch {
         doBtn.disabled = false;
