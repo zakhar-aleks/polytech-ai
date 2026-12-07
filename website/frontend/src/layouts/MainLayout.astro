@@ -72,7 +72,7 @@ const { title, loggedIn, description } = Astro.props;
                     <a href="/chat">Чат</a>
           <a href="/account">Акаунт</a>
           <a class="btn small" id="nav-login" href="/login">Увійти</a>
-          <a class="btn small" id="nav-logout" href="/api/logout" hidden onclick="event.preventDefault(); sessionStorage.removeItem('polytech_token'); fetch('/api/logout',{method:'POST'}).then(()=>location.href='/');">Вийти</a>
+          <a class="btn small" id="nav-logout" href="/api/logout" hidden onclick="event.preventDefault(); sessionStorage.removeItem('polytech_token'); sessionStorage.removeItem('polytech-chat-v1'); fetch('/api/logout',{method:'POST'}).then(()=>location.href='/');">Вийти</a>
         </nav>
       </div>
     </header>

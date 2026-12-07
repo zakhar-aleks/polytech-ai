@@ -68,6 +68,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       const form = document.getElementById('chat-form') as HTMLFormElement;
       form.querySelectorAll('textarea,button').forEach((b) => ((b as any).disabled = true));
       sessionStorage.removeItem('polytech_token');
+      sessionStorage.removeItem(CHAT_KEY);
       setTimeout(() => { location.href = '/login?error=' + encodeURIComponent('Сесію завершено з міркувань безпеки.'); }, 4500);
     }
 
@@ -75,8 +76,9 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     // Falls back to v1 (HKDF + AES-GCM) if the server exposes no PQC keys.
     let pqcKeys: any = null;
     let pendingV2: { ct: string; secret: Uint8Array } | null = null;
-    fetchPqcKeys().then((k) => { pqcKeys = k; });
     async function refreshPqcKeys() { pqcKeys = await fetchPqcKeys(true); }
+    // wait for PQC keys before restoring, so v2 bubbles decrypt on the first pass
+    (async () => { try { pqcKeys = await fetchPqcKeys(); } catch { /* v1 fallback */ } await restoreChat(); })();
 
     // suggestion chips fill the input
     document.querySelectorAll('.chip').forEach((b) =>
@@ -117,9 +119,43 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     const form = document.getElementById('chat-form') as HTMLFormElement;
     const typing = document.getElementById('typing')!;
     let sending = false;
-    // In-memory conversation history (never persisted — zero retention).
+    // In-memory conversation history (never persisted server-side — zero retention).
     // Sent to the worker as a second E2E-encrypted blob, so plaintext never leaves the browser.
     const hist: { role: string; content: string }[] = [];
+
+    // Session-scoped chat snapshot in sessionStorage — CIPHERTEXT ONLY (data-enc bubbles;
+    // user messages are encrypted with the session key before storing). Lives until the tab
+    // closes; cleared on logout / account deletion. Lets history survive in-tab navigation.
+    const CHAT_KEY = 'polytech-chat-v1';
+    async function saveChat() {
+      try {
+        const els = Array.from(messages.querySelectorAll('.msg')) as HTMLElement[];
+        const out: string[] = [];
+        for (const el of els.slice(-40)) {
+          if (el.hasAttribute('data-terminated')) continue;
+          if (el.dataset.enc) { out.push(el.outerHTML); continue; } // AI bubble: ciphertext already on it
+          if (el.classList.contains('user')) {
+            const t = el.textContent || '';
+            if (!t) continue;
+            const encB64 = btoa(JSON.stringify(await encryptText(t))); // v1: key derives from the session token, which lives in the same storage
+            out.push(`<div class="msg user" data-enc="${encB64}">🔒 розшифровка…</div>`);
+          }
+        }
+        sessionStorage.setItem(CHAT_KEY, JSON.stringify(out));
+      } catch { /* quota/crypto failure — history just won't survive navigation */ }
+    }
+    async function restoreChat() {
+      try {
+        const raw = sessionStorage.getItem(CHAT_KEY);
+        if (!raw) return;
+        const arr = JSON.parse(raw);
+        if (!Array.isArray(arr) || !arr.length) return;
+        messages.insertAdjacentHTML('beforeend', arr.join(''));
+        greet?.remove();
+        await decryptBubbles(messages);
+        messages.scrollTop = messages.scrollHeight;
+      } catch { try { sessionStorage.removeItem(CHAT_KEY); } catch { /* ignore */ } }
+    }
 
     // Decrypt any ciphertext bubbles under root (each exactly once) + handle termination.
     // decrypted plaintext of each AI bubble (client-side only, for copy/TTS)
@@ -379,12 +415,14 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         handleTermination(el, el.textContent || '');
         el.removeAttribute('data-terminated');
       }
-      const els = Array.from(root.querySelectorAll?.('[data-enc]') || []) as HTMLElement[];
+      // data-enc is kept on the element (marked data-dec) so saveChat() can snapshot the
+      // ciphertext; only undecrypted bubbles are processed here
+      const els = Array.from(root.querySelectorAll?.('[data-enc]:not([data-dec])') || []) as HTMLElement[];
       for (const el of els as HTMLElement[]) {
         const encData = el.dataset.enc;
         const encV = el.dataset.v;
         const encSig = el.dataset.sig || '';
-        el.removeAttribute('data-enc'); // consume: never re-decrypt this bubble
+        el.dataset.dec = '1'; // consume: never re-decrypt this bubble
         try {
           const blob = JSON.parse(atob(encData!));
           // v2 secret is attached to this bubble (data-v2ct/data-v2sec) at insert time,
@@ -395,16 +433,23 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
             encV === '2' && pqcKeys && v2ct
               ? JSON.parse(await decryptTextV2(blob, encSig, pqcKeys, { ct: v2ct, secret: v2sec })) // verifies ML-DSA-65 sig first
               : JSON.parse(await decryptText(blob));
-          if (payload.terminated) { handleTermination(el, payload.answer || ''); continue; }
-          const n = (payload.sources || []).length;
-          const sourcesHtml = n
-            ? `<details class="sources"><summary>Джерела (${n})</summary>${(payload.sources as string[]).map((s) => `<a href="${s}" target="_blank" rel="noopener noreferrer nofollow">${s}</a>`).join('')}</details>`
-            : '';
-          el.innerHTML = (await renderMathInHtml(renderSafe(payload.answer || ''))) + sourcesHtml;
-          bubbleText.set(el, String(payload.answer || ''));
-          addActions(el);
-          if (!payload.terminated && payload.answer) {
-            hist.push({ role: 'assistant', content: payload.answer });
+          // user bubbles carry a plain string payload; AI bubbles carry {answer, sources, ...}
+          const ans = typeof payload === 'string' ? payload : String(payload.answer || '');
+          if (!el.classList.contains('user') && payload.terminated) { handleTermination(el, ans); continue; }
+          const role = el.classList.contains('user') ? 'user' : 'assistant';
+          if (role === 'assistant') {
+            const n = (payload.sources || []).length;
+            const sourcesHtml = n
+              ? `<details class="sources"><summary>Джерела (${n})</summary>${(payload.sources as string[]).map((s) => `<a href="${s}" target="_blank" rel="noopener noreferrer nofollow">${s}</a>`).join('')}</details>`
+              : '';
+            el.innerHTML = (await renderMathInHtml(renderSafe(ans))) + sourcesHtml;
+          } else {
+            el.textContent = ans;
+          }
+          bubbleText.set(el, ans);
+          if (role === 'assistant') addActions(el);
+          if (ans) {
+            hist.push({ role, content: ans });
             if (hist.length > 8) hist.splice(0, hist.length - 8);
           }
         } catch {
@@ -492,6 +537,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         pendingV2 = null;
         messages.scrollTop = messages.scrollHeight;
         await decryptBubbles(messages);
+        saveChat();
       } catch {
         if (hist[hist.length - 1]?.role === 'user' && hist[hist.length - 1]?.content === msg) hist.pop();
         const err = document.createElement('div');
