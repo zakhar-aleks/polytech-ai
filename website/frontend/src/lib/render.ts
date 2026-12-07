@@ -44,8 +44,9 @@ function renderTable(rows: string[]): string {
   return html + '</tbody></table></div>';
 }
 
-export function renderSafe(s: string): string {
-  const lines = esc(s).split('\n');
+/** Markdown block parsing over ALREADY-escaped HTML (math spans must be rendered before this). */
+export function renderBlocks(escapedHtml: string): string {
+  const lines = escapedHtml.split('\n');
   const out: string[] = [];
   let para: string[] = [];
   let list: { tag: 'ul' | 'ol'; items: string[] } | null = null;
@@ -97,3 +98,8 @@ export function renderSafe(s: string): string {
 
 /** Back-compat name used by the API route. */
 export const renderAnswer = renderSafe;
+
+/** Escape + block-parse (no math). Kept for callers that handle math separately. */
+export function renderSafe(s: string): string {
+  return renderBlocks(esc(s));
+}

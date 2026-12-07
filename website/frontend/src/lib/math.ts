@@ -1,3 +1,5 @@
+import { esc, renderBlocks } from './render';
+
 /** Normalize math delimiters on the RAW answer: models sometimes emit bare LaTeX
  *  (no $ signs) or \(...\) / \[...\]. Wrap such lines so KaTeX can find them. */
 export function wrapBareLatex(s: string): string {
@@ -42,4 +44,31 @@ export async function renderMathInHtml(html: string): Promise<string> {
     .replace(/\$\$([\s\S]+?)\$\$/g, (_m, tex) => `<span class="math-display">${render(tex, true)}</span>`)
     .replace(/\$([^$]+?)\$/g, (_m, tex) => `<span class="math-inline">${render(tex, false)}</span>`)
     .replace(/\u0000/g, '$');
+}
+
+/** Full answer pipeline: escape → KaTeX math on the escaped TEXT (before markdown block
+ *  parsing, so multi-line $$...$$ never meets <br/>) → markdown blocks.
+ *  Newlines inside math captures are collapsed to spaces so block parsing stays line-safe. */
+export async function renderAnswerMath(raw: string): Promise<string> {
+  const e = esc(raw);
+  if (!/\$\$?[^$]+\$\$?/.test(e) && !/\\[a-zA-Z]+/.test(e)) return renderBlocks(e);
+  const katex = await import('katex');
+  const decode = (t: string) =>
+    t.replace(/\n/g, ' ')
+     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+     .replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'");
+  const render = (tex: string, displayMode: boolean) => {
+    try {
+      // throwOnError: true → failures land in the <code> fallback, never leak as red error text
+      return katex.renderToString(decode(tex), { displayMode, throwOnError: true, strict: 'ignore' });
+    } catch {
+      return `<code>$${tex.replace(/\n/g, ' ')}$</code>`;
+    }
+  };
+  const withMath = e
+    .replace(/\\\$/g, '\u0000')
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_m, t) => `<span class="math-display">${render(t, true)}</span>`)
+    .replace(/\$([^$\n]+)\$/g, (_m, t) => `<span class="math-inline">${render(t, false)}</span>`)
+    .replace(/\u0000/g, '$');
+  return renderBlocks(withMath);
 }
