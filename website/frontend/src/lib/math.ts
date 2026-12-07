@@ -19,10 +19,20 @@ export function wrapBareLatex(s: string): string {
 export async function renderMathInHtml(html: string): Promise<string> {
   if (!/\$\$?[^$]+\$\$?/.test(html)) return html;
   const katex = await import('katex');
+  // multi-line math inside a paragraph arrives with <br/> tags — strip all tags
+  // inside the math capture, otherwise KaTeX throws on '<' and leaks its error text
+  const clean = (t: string) => t.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '');
+  const render = (tex: string, displayMode: boolean) => {
+    try {
+      return katex.renderToString(clean(tex), { displayMode, throwOnError: false, strict: false });
+    } catch {
+      return `<code>${tex}</code>`;
+    }
+  };
   // display math first, then inline; skip escaped \$
   return html
     .replace(/\\\$/g, '\u0000')
-    .replace(/\$\$([\s\S]+?)\$\$/g, (_m, tex) => `<span class="math-display">${katex.renderToString(tex, { displayMode: true, throwOnError: false })}</span>`)
-    .replace(/\$([^$\n]+?)\$/g, (_m, tex) => `<span class="math-inline">${katex.renderToString(tex, { displayMode: false, throwOnError: false })}</span>`)
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_m, tex) => `<span class="math-display">${render(tex, true)}</span>`)
+    .replace(/\$([^$]+?)\$/g, (_m, tex) => `<span class="math-inline">${render(tex, false)}</span>`)
     .replace(/\u0000/g, '$');
 }
