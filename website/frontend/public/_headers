@@ -18,3 +18,5 @@
   Cache-Control: no-cache
 /terms
   Cache-Control: no-cache
+/account
+  Cache-Control: no-cache

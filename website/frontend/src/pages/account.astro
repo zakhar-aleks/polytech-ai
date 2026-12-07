@@ -1,0 +1,109 @@
+---
+import MainLayout from '../layouts/MainLayout.astro';
+export const prerender = true; // static shell; account state resolved client-side via /api/me
+---
+<MainLayout title="Акаунт">
+  <div class="panel prose account-wrap">
+    <h1>Акаунт</h1>
+
+    <div id="acct-loading">Перевіряємо сесію…</div>
+
+    <div id="acct-anon" hidden>
+      <p>Ця сторінка доступна лише після входу.</p>
+      <p><a class="btn" href="/login">Увійти через @lpnu.ua</a></p>
+    </div>
+
+    <div id="acct-info" hidden>
+      <p>Ви увійшли як <b id="acct-email"></b>.</p>
+
+      <h2 id="danger">Небезпечна зона</h2>
+      <p>Видалення акаунта незворотне: сесія та всі пов'язані дані буде знищено (ст. 15 Закону № 2297-VI — «право бути забутим»).</p>
+      <button type="button" id="open-delete" class="btn danger">Видалити акаунт назавжди</button>
+    </div>
+
+    <div id="delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="dm-title" aria-describedby="dm-text" hidden>
+      <div class="dm-card">
+        <h2 id="dm-title">Видалити акаунт?</h2>
+        <p id="dm-text">Акаунт <b id="dm-email"></b> і всі пов'язані дані буде остаточно видалено. Цю дію не можна скасувати.</p>
+        <label class="dm-check"><input type="checkbox" id="dm-confirm" /> Я розумію, що дані не можна буде відновити</label>
+        <div class="dm-actions">
+          <button type="button" id="dm-cancel" class="btn small">Скасувати</button>
+          <button type="button" id="dm-do" class="btn small danger" disabled>Видалити назавжди</button>
+        </div>
+        <p id="dm-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const loading = document.getElementById('acct-loading')!;
+    const anon = document.getElementById('acct-anon')!;
+    const info = document.getElementById('acct-info')!;
+    const emailEl = document.getElementById('acct-email')!;
+    const modal = document.getElementById('delete-modal') as HTMLElement;
+    const openBtn = document.getElementById('open-delete') as HTMLButtonElement;
+    const cancelBtn = document.getElementById('dm-cancel') as HTMLButtonElement;
+    const doBtn = document.getElementById('dm-do') as HTMLButtonElement;
+    const check = document.getElementById('dm-confirm') as HTMLInputElement;
+    const dmEmail = document.getElementById('dm-email')!;
+    const status = document.getElementById('dm-status')!;
+
+    fetch('/api/me').then((r) => r.json()).then((d) => {
+      loading.hidden = true;
+      if (!d?.authenticated) { anon.hidden = false; return; }
+      info.hidden = false;
+      emailEl.textContent = d.email || '';
+      dmEmail.textContent = d.email || '';
+    }).catch(() => { loading.hidden = true; anon.hidden = false; });
+
+    const openModal = () => {
+      modal.hidden = false;
+      check.checked = false;
+      doBtn.disabled = true;
+      status.textContent = '';
+      (cancelBtn).focus();
+    };
+    const closeModal = () => { modal.hidden = true; openBtn.focus(); };
+    openBtn?.addEventListener('click', openModal);
+    cancelBtn?.addEventListener('click', closeModal);
+    check?.addEventListener('change', () => { doBtn.disabled = !check.checked; });
+    document.addEventListener('keydown', (e) => {
+      if (modal.hidden) return;
+      if (e.key === 'Escape') closeModal();
+      if (e.key === 'Tab') {
+        const f = [check, cancelBtn, doBtn];
+        const first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+    doBtn?.addEventListener('click', async () => {
+      if (!check.checked) return;
+      doBtn.disabled = true;
+      status.textContent = 'Видаляємо…';
+      try {
+        const r = await fetch('/api/delete-account', { method: 'POST' });
+        if (!r.ok) throw new Error('delete failed');
+        sessionStorage.removeItem('polytech_token');
+        location.href = '/?deleted=1';
+      } catch {
+        doBtn.disabled = false;
+        status.textContent = 'Не вдалося видалити — спробуйте ще раз.';
+      }
+    });
+  </script>
+
+  <style>
+    .account-wrap { max-width: 560px; }
+    .btn.danger { background: var(--err-ink); color: var(--paper); border: 1px solid var(--err-ink); }
+    .btn.danger:hover { background: color-mix(in srgb, var(--err-ink) 85%, var(--ink)); }
+    #delete-modal { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; background: color-mix(in srgb, var(--paper) 55%, transparent); padding: 16px; }
+    #delete-modal[hidden] { display: none; }
+    .dm-card { background: var(--panel); border: 1px solid var(--err-border); border-radius: var(--r-md); padding: 22px; width: min(440px, 100%); box-shadow: 0 16px 48px rgba(0,0,0,.4); }
+    .dm-card h2 { margin: 0 0 8px; font-size: 1.15rem; }
+    .dm-check { display: flex; gap: 8px; align-items: flex-start; font-size: 0.9rem; margin: 14px 0; }
+    .dm-check input { width: 1.1em; height: 1.1em; margin-top: 0.15em; accent-color: var(--err-ink); }
+    .dm-actions { display: flex; gap: 10px; justify-content: flex-end; }
+    #dm-status { min-height: 1.2em; font-size: 0.85rem; color: var(--err-ink); margin: 10px 0 0; }
+  </style>
+</MainLayout>
