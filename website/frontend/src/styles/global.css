@@ -367,9 +367,13 @@ footer.site nav { display: flex; gap: 16px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .act.loading .spinner { animation: none; border-top-color: transparent; } }
 @media (prefers-color-scheme: dark) { .act.on { background: color-mix(in srgb, var(--accent) 32%, transparent); color: #dbe7ff; } }
-/* toggle buttons (e.g. the slow-audio turtle): solid accent fill when pressed, so on/off is unmistakable */
-.act[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-@media (hover: hover) { .act[aria-pressed="true"]:hover { background: var(--accent); color: var(--on-accent); filter: brightness(1.1); } }
+/* active toggle/transport buttons (slow-audio turtle, read-aloud while playing/loading): solid accent fill, so the state is unmistakable */
+.act[aria-pressed="true"], .act.playing, .act[data-act="speak"].on, .act[data-act="speak"].loading { background: var(--accent); color: var(--on-accent); }
+@media (hover: hover) {
+  .act[aria-pressed="true"]:hover, .act.playing:hover, .act[data-act="speak"].on:hover, .act[data-act="speak"].loading:hover {
+    background: var(--accent); color: var(--on-accent); filter: brightness(1.1);
+  }
+}
 
 /* ---------- accessibility ---------- */
 .skip-link { position: absolute; left: -9999px; top: 0; background: var(--navy); color: #fff; padding: 10px 16px; border-radius: 0 0 8px 0; z-index: 200; }
