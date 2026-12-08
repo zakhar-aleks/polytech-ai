@@ -8,6 +8,7 @@ import BUNDLED_PROMPT from './prompt.gen';
 import { isDanger, isExamCheat, dangerReply, cheatReply } from './danger';
 import { setWebtoolsKV, webSearch, fetchPage } from './webtools';
 import { runChat } from './llm';
+import { parseGrafik, formatGrafik, titleFromUrl } from './grafik';
 import {
   KEM_ALG, loadServerKeys, publicKeysJson, kemDecapsulate, deriveKeyV2,
   canonicalEncBlob, signCanonical, unb64,
@@ -479,16 +480,52 @@ app.post('/chat', async (c) => {
       const pageRaw = await fetchPage('https://lpnu.ua/hrafiky-navchalnoho-protsesu', 16000);
       toolCalls.push({ name: 'fetch_page', args: { url: 'https://lpnu.ua/hrafiky-navchalnoho-protsesu', forced: true }, ok: true, resultPreview: pageRaw.slice(0, 300) });
       liveParts.push(`fetch_page(hrafiky-navchalnoho-protsesu): ${pageRaw.slice(0, 12000)}`);
-      // follow official schedule PDFs linked from that page (grafik*.pdf etc.)
+      // Follow official schedule PDFs linked from that page. Pick by link TITLE
+      // (level/form) matched against the query — not blindly the first 3 hrefs —
+      // so "для магістратури" reads grafikmag*.pdf, "заочна" reads *zao*.pdf.
       let pageText = '';
       try { pageText = JSON.parse(pageRaw)?.text || ''; } catch { pageText = pageRaw; }
-      const pdfUrls = [...new Set([...pageText.matchAll(/https?:\/\/[^)\s"']+\.pdf[^\s)"']*/gi)].map((m) => m[0].replace(/&amp;/g, '&')))]
-        .filter((u) => u.includes('lpnu.ua'))
-        .slice(0, 3);
+      let links: { url: string; title: string }[] = [];
+      try {
+        const html = await fetch('https://lpnu.ua/hrafiky-navchalnoho-protsesu').then((r) => r.text());
+        for (const m of html.matchAll(/<a[^>]+href="(https?:\/\/[^"]+?\.pdf[^"]*)"[^>]*>([^<]+)<\/a>/gi)) {
+          links.push({ url: m[1].replace(/&amp;/g, '&'), title: m[2].trim() });
+        }
+      } catch { /* fall back to hrefs from the extracted text below */ }
+      if (!links.length) {
+        links = [...new Set([...pageText.matchAll(/https?:\/\/[^)\s"']+\.pdf[^\s)"']*/gi)].map((m) => m[0].replace(/&amp;/g, '&')))]
+          .filter((u) => u.includes('lpnu.ua'))
+          .map((url) => ({ url, title: titleFromUrl(url) }));
+      }
+      const qLow = `${message} ${prevUser}`.toLowerCase();
+      const pick = (re: RegExp) => links.filter((l) => re.test(`${l.url} ${l.title}`.toLowerCase()));
+      let chosen: typeof links = [];
+      if (/магіст|магistr/.test(qLow)) chosen = pick(/mag/);
+      else if (/аспірант|докторант|phd/.test(qLow)) chosen = pick(/aspi/);
+      else if (/заочн/.test(qLow)) chosen = pick(/zao|заочн/);
+      if (!chosen.length) chosen = pick(/bac/);        // default: бакалаври
+      if (!chosen.length) chosen = links.slice(0, 2);   // last resort
+      const pdfUrls = [...new Set(chosen.map((l) => l.url))].slice(0, 2);
       for (const u of pdfUrls) {
         const pdfRaw = await fetchPage(u, 8000).catch(() => '{}');
         toolCalls.push({ name: 'fetch_page', args: { url: u, forced: true }, ok: true, resultPreview: pdfRaw.slice(0, 300) });
-        liveParts.push(`fetch_page(${u}): ${pdfRaw.slice(0, 20000)}`);
+        let pdfText = '';
+        try { pdfText = JSON.parse(pdfRaw)?.text || ''; } catch { pdfText = pdfRaw; }
+        // deterministic parse of the schedule grid, KV-cached like the raw text;
+        // inject the tiny structured block INSTEAD of 20k chars of raw table
+        let parsed = c.env.KV ? await c.env.KV.get(`grafikparsed:${u}`).catch(() => null) : null;
+        if (!parsed && pdfText) {
+          const sum = parseGrafik(pdfText, u);
+          if (sum) {
+            parsed = formatGrafik(sum);
+            await c.env.KV?.put(`grafikparsed:${u}`, parsed, { expirationTtl: 7 * 24 * 3600 }).catch(() => null);
+          }
+        }
+        liveParts.push(
+          parsed
+            ? `РОЗПАРСЕНІ ДАТИ ГРАФІКА (детерміновано з PDF, ${new Date().toISOString().slice(0, 10)}):\n${parsed}`
+            : `fetch_page(${u}) — таблицю не вдалося розпарсити, обривок: ${pdfRaw.slice(0, 3000)}`,
+        );
       }
       liveContext = liveParts.join('\n\n');
     } catch { liveContext = ''; }

@@ -39,6 +39,9 @@ async function workersAiChat(env: any, opts: { messages: ChatMsg[]; tools?: any[
   // Workers AI needs its own @cf/... model id — LLM_MODEL holds the API provider's model
   const res: any = await env.AI.run(env.WORKERS_AI_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
     max_tokens: opts.maxTokens,
+    // temperature 0 by default: answers grounded in retrieved/parsed context must be
+    // deterministic run-to-run (dates, clauses) — override with LLM_TEMPERATURE
+    temperature: Number(env.LLM_TEMPERATURE ?? 0),
     messages: opts.messages,
     ...(opts.tools?.length ? { tools: opts.tools, ...(opts.toolChoice ? { tool_choice: opts.toolChoice } : {}) } : {}),
   });
@@ -61,7 +64,9 @@ async function openaiCompatibleChat(
     model: cfg.model,
     messages: opts.messages,
     max_tokens: opts.maxTokens,
-    temperature: 0.3,
+    // temperature 0 by default: deterministic answers for grounded facts
+    // (dates from parsed schedules, clause numbers) — override with LLM_TEMPERATURE
+    temperature: Number(env.LLM_TEMPERATURE ?? 0),
     // tool_choice:'none' forces a plain answer — small reasoning models otherwise
     // emit raw tool-call text in `content` when no tools are declared
     ...(opts.tools?.length ? { tools: opts.tools, tool_choice: opts.toolChoice || 'auto' } : {}),
