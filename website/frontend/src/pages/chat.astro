@@ -27,7 +27,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       <button class="to-bottom" id="to-bottom" type="button" aria-label="До останнього повідомлення" title="Вниз">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
       </button>
-      <div id="typing" class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div id="typing" class="typing-label"><span class="visually-hidden" role="status" id="typing-status"></span><span class="typing-visual" aria-hidden="true">Думаю<span class="tdots"><i>.</i><i>.</i><i>.</i></span></span></div>
       <form class="composer" id="chat-form" aria-label="Нове повідомлення">
         <textarea id="msg-input" name="message" placeholder="Запитання про навчання…" rows="1" autofocus aria-label="Повідомлення"></textarea>
         <button class="rec" type="button" id="rec-btn" aria-label="Голосовий ввід" title="Диктуйте запитання">
@@ -132,6 +132,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     // in the browser -> fetch('/api/chat') -> insert the returned bubble -> decrypt.
     const form = document.getElementById('chat-form') as HTMLFormElement;
     const typing = document.getElementById('typing')!;
+    const typingStatus = document.getElementById('typing-status')!;
     let sending = false;
     // In-memory conversation history (never persisted server-side — zero retention).
     // Sent to the worker as a second E2E-encrypted blob, so plaintext never leaves the browser.
@@ -509,6 +510,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       input.value = '';
       input.style.height = 'auto';
       typing.classList.add('on');
+      typingStatus.textContent = 'Генерую відповідь…';
       messages.setAttribute('aria-busy', 'true');
       hist.push({ role: 'user', content: msg });
       if (hist.length > 8) hist.splice(0, hist.length - 8);
@@ -577,6 +579,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       } finally {
         sending = false;
         typing.classList.remove('on');
+        typingStatus.textContent = '';
         messages.removeAttribute('aria-busy');
         syncSend();
       }
