@@ -14,7 +14,10 @@
 html[data-font="dyslexia"] body, html[data-font="dyslexia"] h1, html[data-font="dyslexia"] h2, html[data-font="dyslexia"] .wordmark,
 html[data-font="dyslexia"] input, html[data-font="dyslexia"] textarea, html[data-font="dyslexia"] button, html[data-font="dyslexia"] select {
   font-family: 'Inclusion UKR', 'e-Ukraine', ui-sans-serif, system-ui, sans-serif;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.03em;
+  font-size: 1.15em;      /* much larger across the board */
+  font-weight: 700;       /* max boldness (Inclusion UKR ships one weight — browser synthesizes bold) */
+  text-shadow: 0 0 0.025em currentColor; /* thickens strokes for extra contrast */
 }
 html[data-font="dyslexia"] .msg p, html[data-font="dyslexia"] .prose p { line-height: 1.75; }
 
@@ -130,7 +133,28 @@ nav.top { margin-left: auto; display: flex; gap: 4px; align-items: center; }
 nav.top a { color: var(--muted); text-decoration: none; font-weight: 600; font-size: 0.844rem; padding: 7px 11px; border-radius: var(--r-sm); }
 nav.top a:hover { color: var(--ink); background: var(--ai-bubble); }
 nav.top a.btn, nav.top a.btn:hover { color: var(--navy-ink); background: var(--navy); }
-nav.top .font-toggle { border: 1px solid var(--border); background: transparent; color: var(--muted); font-weight: 700; font-size: 0.844rem; padding: 0; min-width: 44px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm); cursor: pointer; font-family: inherit; line-height: 1.3; box-sizing: border-box; }
+nav.top .font-toggle { border: 1px solid var(--border); background: transparent; color: var(--muted); font-weight: 700; font-size: 0.844rem; padding: 0 10px; min-width: 44px; height: 32px; gap: 6px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm); cursor: pointer; font-family: inherit; line-height: 1.3; box-sizing: border-box; }
+nav.top .font-toggle .font-toggle-label { font-weight: 500; }
+/* header tooltip (native title is unreliable on touch) — opens downward from the top bar */
+nav.top .font-toggle { position: relative; }
+nav.top .font-toggle:hover::after, nav.top .font-toggle:focus-visible::after {
+  content: attr(title); position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+  background: var(--ink); color: var(--paper); border: 1px solid var(--border);
+  font-size: 0.72rem; font-weight: 500; line-height: 1.3; padding: 4px 8px;
+  border-radius: 6px; white-space: nowrap; pointer-events: none; z-index: 60;
+}
+#a11y-toggle:hover::after, #a11y-toggle:focus-visible::after { left: auto; right: 0; transform: none; } /* rightmost header control — keep tooltip on screen */
+/* tooltips wrap instead of overflowing narrow screens */
+@media (max-width: 480px) {
+  nav.top .font-toggle:hover::after, nav.top .font-toggle:focus-visible::after {
+    white-space: normal; max-width: 72vw; text-align: center; line-height: 1.35;
+  }
+}
+/* on touch devices a tap already activates the button — no sticky tooltip */
+@media (hover: none) {
+  nav.top .font-toggle:hover::after, nav.top .font-toggle:focus-visible::after { content: none; }
+}
+@media (max-width: 560px) { nav.top .font-toggle .font-toggle-label { display: none; } nav.top .font-toggle { padding: 0; } }
 nav.top .font-toggle:hover { color: var(--accent); background: var(--ai-bubble); }
 nav.top .font-toggle[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: var(--navy-ink); }
 @media (prefers-color-scheme: dark) { nav.top .font-toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); } }
@@ -233,24 +257,29 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 }
 .chip:hover { border-color: var(--accent); color: var(--accent); }
 
-/* typing dots (the only ambient motion) */
-.typing-dots { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 28px; padding: 6px 0; opacity: 0; transition: opacity .15s; }
-.typing-dots.on { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .typing-dots span { animation: none; } }
-.typing-dots span { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: bounce 1.1s infinite ease-in-out; }
-.typing-dots span:nth-child(2) { animation-delay: .15s; }
-.typing-dots span:nth-child(3) { animation-delay: .3s; }
-@keyframes bounce { 0%, 80%, 100% { transform: translateY(0) scale(.85); opacity: .45; } 40% { transform: translateY(-7px) scale(1.1); opacity: 1; } }
+/* typing label: its own row directly above the input, inside the same sticky wrapper */
+.typing-label { display: flex; align-items: center; justify-content: center; min-height: 28px; padding: 6px 0; opacity: 0; transition: opacity .15s; }
+.typing-label.on { opacity: 1; }
+.typing-visual { color: var(--muted); font-size: .92em; font-style: italic; letter-spacing: .01em; }
+.tdots i { font-style: normal; display: inline-block; animation: tdot 1.2s infinite ease-in-out; opacity: 0; }
+.tdots i:nth-child(2) { animation-delay: .2s; }
+.tdots i:nth-child(3) { animation-delay: .4s; }
+@keyframes tdot { 0%, 60%, 100% { opacity: 0; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .tdots i { animation: none; opacity: 1; transform: none; } }
+html[data-motion="reduced"] .tdots i { animation: none !important; opacity: 1; transform: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 /* composer: the elevated glass element; navy send = the accent moment */
 .chat-inner { position: relative; }
-.composer { position: sticky; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 20;
-  display: flex; align-items: center; gap: 10px;
+/* dots + input share one sticky wrapper, so the dots always flow right above the composer */
+.composer-wrap { position: sticky; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 20; }
+.composer {
+  display: flex; align-items: flex-end; gap: 10px; /* flex-end like mobile: buttons stay at the bottom when the textarea grows */
   background: var(--glass);
   -webkit-backdrop-filter: blur(18px) saturate(1.5);
   backdrop-filter: blur(18px) saturate(1.5);
   border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  border-radius: 999px; padding: 7px 7px 7px 18px; box-shadow: var(--shadow-composer);
+  border-radius: 22px; padding: 7px 7px 7px 18px; box-shadow: var(--shadow-composer);
 }
 .composer:focus-within { border-color: var(--navy); outline: 2px solid var(--accent); outline-offset: 1px; }
 .composer textarea { flex: 1; display: block; margin: 0; border: 0; background: transparent; resize: none; min-height: 24px; max-height: 96px; overflow-y: auto; padding: 8px 0; font-size: 0.938rem; line-height: 1.45; font-family: inherit; color: var(--ink); }
@@ -309,7 +338,7 @@ footer.site nav { display: flex; gap: 16px; }
 
 /* ---------- scroll-to-bottom arrow ---------- */
 .to-bottom {
-  position: absolute; right: 10px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 15;
+  position: absolute; right: 10px; bottom: calc(100% + 10px); z-index: 15; /* floats right above the sticky composer, flows with it */
   display: none; width: 40px; height: 40px; border-radius: 50%;
   border: 1px solid var(--border); background: var(--panel); color: var(--ink);
   cursor: pointer; place-items: center; box-shadow: var(--shadow-composer);
@@ -326,9 +355,15 @@ footer.site nav { display: flex; gap: 16px; }
   nav.top a[href="/chat"] { display: none; }
   .btn.small { padding: 6px 10px; font-size: 0.8rem; }
   nav.top .font-toggle { min-width: 38px; height: 30px; }
-  .logo .wordmark { font-size: 0.95rem; }
-  /* only if the font-size pref is huge does the header wrap to a second row */
-  header.site .container { flex-wrap: wrap; height: auto; min-height: 58px; row-gap: 4px; }
+  .logo { min-width: 0; }
+  .logo .wordmark { font-size: 0.95rem; white-space: nowrap; }
+  /* header always stays one row — even with the bigger dyslexia font */
+  header.site .container { flex-wrap: nowrap; height: 58px; row-gap: 0; overflow: hidden; }
+  html[data-font="dyslexia"] .logo .wordmark { font-size: 0.82rem; }
+  html[data-font="dyslexia"] nav.top a, html[data-font="dyslexia"] nav.top .btn.small { font-size: 0.72rem; }
+  /* footer stacks neatly on phones instead of crowding one row */
+  footer.site .container { flex-direction: column; align-items: flex-start; gap: 8px; }
+  footer.site nav { flex-wrap: wrap; gap: 6px 14px; }
   .hero-points { gap: 14px; }
   .chat-shell { padding: 12px 10px 20px; }
   .composer { border-radius: 22px; padding: 8px 8px 8px 16px; align-items: flex-end; }
