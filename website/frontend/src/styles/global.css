@@ -257,10 +257,9 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 }
 .chip:hover { border-color: var(--accent); color: var(--accent); }
 
-/* typing label: its own row directly above the input, inside the same sticky wrapper */
-.typing-label { display: flex; align-items: center; justify-content: center; min-height: 28px; padding: 6px 0; opacity: 0; transition: opacity .15s; }
-.typing-label.on { opacity: 1; }
-.typing-visual { color: var(--muted); font-size: .92em; font-style: italic; letter-spacing: .01em; }
+/* thinking placeholder: an AI bubble in the message stream while the model works */
+.msg.ai.thinking { color: var(--muted); }
+.typing-visual { font-size: .95em; font-style: italic; letter-spacing: .01em; }
 .tdots i { font-style: normal; display: inline-block; animation: tdot 1.2s infinite ease-in-out; opacity: 0; }
 .tdots i:nth-child(2) { animation-delay: .2s; }
 .tdots i:nth-child(3) { animation-delay: .4s; }
