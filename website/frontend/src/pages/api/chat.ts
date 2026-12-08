@@ -26,6 +26,14 @@ export const POST: APIRoute = async (Astro) => {
 
   const res = await backendChat(token, message, [], getApiFetcher(Astro), encRaw || undefined, pqcRaw || undefined, encHistRaw || undefined);
   const data: any = res.data;
+  if (res.status === 401) {
+    // session gone server-side (KV TTL) while the cookie may still exist — pass the
+    // 401 through so the browser can clear local state and redirect to /login
+    return new Response('<div class="msg ai">Сесія закінчилася — <a href="/login">увійдіть знову</a>.</div>', {
+      status: 401,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+  }
   if (!res.ok) {
     return new Response(`<div class="msg ai">⚠️ ${esc(data?.error || `Помилка ${res.status}`)}</div>`, {
       status: 200,

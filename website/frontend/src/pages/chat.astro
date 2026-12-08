@@ -47,7 +47,19 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     import { loadPrefs, savePrefs, applyPrefs } from '../lib/prefs';
 
     // Static page: bounce to /login if there is no valid session (API routes stay guarded server-side).
-    fetch('/api/me').then((r) => r.json()).then((d) => { if (!d?.authenticated) { localStorage.removeItem('polytech-chat-v1'); location.replace('/login'); } }).catch(() => {});
+    const bounceToLogin = () => {
+      sessionStorage.removeItem('polytech_token');
+      localStorage.removeItem('polytech-chat-v1');
+      location.replace('/login?error=' + encodeURIComponent('Сесія закінчилася — увійдіть знову.'));
+    };
+    fetch('/api/me').then((r) => r.json()).then((d) => { if (!d?.authenticated) bounceToLogin(); }).catch(() => {});
+    // the tab may sit open past the session TTL — revalidate every minute and bounce
+    setInterval(() => {
+      fetch('/api/me', { headers: { 'Cache-Control': 'no-store' } })
+        .then((r) => r.json())
+        .then((d) => { if (!d?.authenticated) bounceToLogin(); })
+        .catch(() => {});
+    }, 60000);
 
     const messages = document.getElementById('messages')!;
     const input = document.getElementById('msg-input') as HTMLTextAreaElement;
@@ -86,7 +98,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
           const r = await fetch('/api/token');
           const t = await r.json();
           if (t?.token) sessionStorage.setItem('polytech_token', t.token);
-          else { location.replace('/login'); return; } // server session really is gone
+          else { bounceToLogin(); return; } // server session really is gone
         } catch { /* offline — let the send path surface the error */ }
       }
       await restoreChat();
@@ -541,9 +553,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         let html = await res.text();
         if (res.status === 401) {
           // session expired/revoked server-side — don't pretend everything is fine
-          sessionStorage.removeItem('polytech_token');
-          localStorage.removeItem(CHAT_KEY);
-          location.replace('/login');
+          bounceToLogin();
           return;
         }
         if (!res.ok && html.includes('Cannot decrypt')) {
@@ -624,6 +634,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
             const enc = await encryptBytes(buf);
             const res = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enc }) });
             const d: any = await res.json().catch(() => ({}));
+            if (res.status === 401) { bounceToLogin(); return; }
             if (!res.ok || !d.enc) throw new Error(d.error || 'stt failed');
             const text = JSON.parse(new TextDecoder().decode(await decryptBytes(d.enc))).text || '';
             if (text) {

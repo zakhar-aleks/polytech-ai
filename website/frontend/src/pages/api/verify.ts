@@ -16,12 +16,16 @@ export const POST: APIRoute = async (Astro) => {
   if (!res.ok || !data?.sessionToken) {
     return Response.json({ ok: false, error: data?.error || `Невірний код (HTTP ${res.status})` }, { status: 400 });
   }
+  // Cookie must never outlive the KV session: KV expirationTtl is counted server-side
+  // from the write and edge-enforced, so it can expire before the browser drops the
+  // cookie. Shave 2 minutes off the cookie so the clean "cookie gone -> 401" path wins.
+  const ttl = data.ttlSec || 3600;
   Astro.cookies.set('polytech_session', data.sessionToken, {
     httpOnly: true,
     secure: Astro.url.protocol === 'https:',
     sameSite: 'lax',
     path: '/',
-    maxAge: data.ttlSec || 3600,
+    maxAge: Math.max(60, ttl - 120),
   });
   return Response.json({ ok: true, token: data.sessionToken, ttlSec: data.ttlSec });
 };
