@@ -16,7 +16,8 @@ const ALLOWED_HOSTS = [
   'eom.lpnu.ua', 'vstup.lpnu.ua',
 ];
 
-import { extractPdfText } from './pdftext';
+import { extractPdfText, extractPdfCells } from './pdftext';
+import { parseGrafikCells, parseGrafik, formatGrafik } from './grafik';
 
 /** KV namespace handle, set once at worker startup (setWebtoolsKV). Used to cache
  *  extracted text of official PDFs (key pdftext:<url>, meta pdfmeta:<url>) so that
@@ -24,6 +25,53 @@ import { extractPdfText } from './pdftext';
  *  from the freshness-checked cache instead. */
 let KV: { get(key: string): Promise<string | null>; put(key: string, val: string, opts?: any): Promise<void> } | null = null;
 export function setWebtoolsKV(kv: typeof KV) { KV = kv; }
+
+/** Mistral API key for the OCR fallback on scanned/unparseable PDFs (setWebtoolsEnv). */
+let MISTRAL_KEY: string | null = null;
+export function setWebtoolsEnv(env: any) { MISTRAL_KEY = env?.MISTRAL_API_KEY || env?.LLM_API_KEY || null; }
+
+/** Quality gate for extracted PDF text: real Ukrainian text has a high Cyrillic
+ *  share and almost no Latin-Ext/control mojibake (broken CID fonts produce lots
+ *  of U+0080–U+02FF). Returns true when the text is usable as-is. */
+export function pdfTextOk(t: string): boolean {
+  if (!t || t.length < 40) return false;
+  let cyr = 0, moji = 0, alnum = 0;
+  for (const ch of t) {
+    const o = ch.codePointAt(0)!;
+    if (o >= 0x400 && o <= 0x4ff) cyr++;
+    // mojibake = Latin-Ext/IPA range or control chars; bullets (U+0095/U+2022) are
+    // legitimate extraction artifacts of the schedule grids, not mojibake
+    else if ((o >= 0x80 && o <= 0x2ff && o !== 0x95 && o !== 0x2022) || (o < 0x20 && o !== 0x09 && o !== 0x0a && o !== 0x0d)) moji++;
+    else if ((o >= 0x30 && o <= 0x39) || (o >= 0x41 && o <= 0x5a) || (o >= 0x61 && o <= 0x7a)) alnum++;
+  }
+  const letters = cyr + moji + alnum;
+  if (!letters) return false;
+  return moji / letters < 0.05;
+}
+
+/** Mistral OCR fallback (layout-aware markdown incl. tables) for scanned or
+ *  mojibake PDFs. Billed per page, but KV-cached for 7 days like the raw text. */
+async function ocrPdf(url: string): Promise<string | null> {
+  if (!MISTRAL_KEY) return null;
+  try {
+    const res = await fetch('https://api.mistral.ai/v1/ocr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${MISTRAL_KEY}` },
+      body: JSON.stringify({
+        model: 'mistral-ocr-latest',
+        document: { type: 'document_url', document_url: url },
+        include_image_base64: false,
+      }),
+    });
+    if (!res.ok) return null;
+    const j: any = await res.json();
+    const pages: string[] = (j.pages || []).map((p: any) => String(p.markdown || ''));
+    const md = pages.join('\n\n').trim();
+    return md.length >= 40 ? md : null;
+  } catch {
+    return null;
+  }
+}
 
 const UA = 'polytech-ai/1.0 (+https://github.com/zakhar-aleks/polytech-ai; official-source lookup)';
 const SEARCH_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
@@ -220,25 +268,25 @@ export async function fetchPage(url: string, maxChars = 8000): Promise<string> {
             } catch { fresh = true; }
           } else fresh = true;
           if (fresh) return JSON.stringify({ ok: true, url: res.url, kind: 'pdf', cached: true, text: cached.slice(0, Math.max(maxChars, 80000)) });
-          // stale cache: try a live parse below; if it fails we return the stale copy with a note
-          const live = await tryLivePdf(buf);
+          // stale cache: re-extract below; if it fails we return the stale copy with a note
+          const live = await extractPdfBest(buf, res.url);
           if (live) {
-            await KV.put(`pdftext:${res.url}`, live, { expirationTtl: 7 * 24 * 3600 }).catch(() => null);
+            await KV.put(`pdftext:${res.url}`, live.text, { expirationTtl: 7 * 24 * 3600 }).catch(() => null);
             await KV.put(`pdfmeta:${res.url}`, JSON.stringify({ etag, lastmod, at: Date.now() }), { expirationTtl: 7 * 24 * 3600 }).catch(() => null);
-            return JSON.stringify({ ok: true, url: res.url, kind: 'pdf', text: live.slice(0, Math.max(maxChars, 80000)) });
+            return JSON.stringify({ ok: true, url: res.url, kind: 'pdf', etag, extractor: live.extractor, text: live.text.slice(0, Math.max(maxChars, 80000)) });
           }
           return JSON.stringify({ ok: true, url: res.url, kind: 'pdf', cached: true, stale: true, note: 'cached copy; the file on lpnu.ua may have been updated', text: cached.slice(0, Math.max(maxChars, 80000)) });
         }
       } catch { /* fall through to live parse */ }
     }
-    // 2) live in-worker parse (works for small PDFs; big ones exceed the free CPU budget)
-    const live = await tryLivePdf(buf);
+    // 2) live parse (in-worker CID-aware, with Mistral OCR fallback for scans/mojibake)
+    const live = await extractPdfBest(buf, res.url);
     if (live) {
       if (KV) {
-        await KV.put(`pdftext:${res.url}`, live, { expirationTtl: 7 * 24 * 3600 }).catch(() => null);
+        await KV.put(`pdftext:${res.url}`, live.text, { expirationTtl: 7 * 24 * 3600 }).catch(() => null);
         await KV.put(`pdfmeta:${res.url}`, JSON.stringify({ etag, lastmod, at: Date.now() }), { expirationTtl: 7 * 24 * 3600 }).catch(() => null);
       }
-      return JSON.stringify({ ok: true, url: res.url, kind: 'pdf', text: live.slice(0, Math.max(maxChars, 80000)) });
+      return JSON.stringify({ ok: true, url: res.url, kind: 'pdf', etag, extractor: live.extractor, text: live.text.slice(0, Math.max(maxChars, 80000)) });
     }
     let dbg = { kv: !!KV };
     if (KV) {
@@ -261,6 +309,47 @@ async function tryLivePdf(buf: Uint8Array): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** Best available extraction: in-worker CID-aware parse if it passes the quality
+ *  gate, else Mistral OCR (layout-aware markdown), else whatever we got. */
+async function extractPdfBest(buf: Uint8Array, url: string): Promise<{ text: string; extractor: string } | null> {
+  const live = await tryLivePdf(buf);
+  if (live && pdfTextOk(live)) return { text: live, extractor: 'pdftext' };
+  const ocr = await ocrPdf(url);
+  if (ocr) return { text: ocr, extractor: 'ocr' };
+  return live ? { text: live, extractor: 'pdftext-lowq' } : null;
+}
+
+/** Deterministic parsed summary of a grafik*.pdf (schedule grid), KV-cached by
+ *  URL+ETag so a re-uploaded PDF re-parses immediately. Layout-aware (x-column
+ *  bucketing) first, flat-text parse as fallback. */
+export async function fetchGrafikSummary(url: string): Promise<string | null> {
+  if (!isAllowedUrl(url)) return null;
+  const res = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow' }).catch(() => null);
+  if (!res?.ok) return null;
+  const etag = res.headers.get('etag') || '';
+  const key = `grafik:v4:${url}:${etag}`;
+  if (KV) {
+    const cached = await KV.get(key).catch(() => null);
+    if (cached) return cached;
+  }
+  const buf = new Uint8Array(await res.arrayBuffer());
+  let out: string | null = null;
+  try {
+    const cells = await extractPdfCells(buf);
+    const sum = parseGrafikCells(cells, url);
+    if (sum) out = formatGrafik(sum);
+  } catch { /* fall through to flat */ }
+  if (!out) {
+    try {
+      const txt = await extractPdfText(buf, 300000);
+      const sum = parseGrafik(txt, url);
+      if (sum) out = formatGrafik(sum);
+    } catch { /* ignore */ }
+  }
+  if (out && KV) await KV.put(key, out, { expirationTtl: 7 * 24 * 3600 }).catch(() => null);
+  return out;
 }
 
 export const WEB_TOOLS = [

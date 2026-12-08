@@ -32,6 +32,10 @@ class Chunk:
     text: str
     start_char: int = 0
     token_set: set = field(default_factory=set)
+    has_table: bool = False
+    extractor: str = "markdown"
+    quality: float = 1.0
+    page: int = 0
 
 
 def parse_frontmatter(raw: str, path: str) -> Document:
@@ -108,9 +112,33 @@ def chunk_document(doc: Document, max_chars: int = 1200, overlap_chars: int = 22
     chunks: list[Chunk] = []
     n = 0
     for heading_path, sec_lines in sections:
-        # pack section lines into blocks
+        # pack section lines into blocks; markdown tables are kept as units and,
+        # when too long, chunked row-wise with the header row prepended
         block = ""
-        for line in sec_lines:
+        i = 0
+        while i < len(sec_lines):
+            line = sec_lines[i]
+            if line.lstrip().startswith("|"):
+                tbl = [line.strip()]
+                i += 1
+                while i < len(sec_lines) and sec_lines[i].lstrip().startswith("|"):
+                    tbl.append(sec_lines[i].strip())
+                    i += 1
+                table_text = "\n".join(tbl)
+                if len(table_text) > max_chars and len(tbl) > 3:
+                    header_rows = "\n".join(tbl[:2])
+                    cur = header_rows
+                    for row in tbl[2:]:
+                        if len(cur) + len(row) + 1 > max_chars:
+                            chunks.append(_make_chunk(doc, n, heading_path, cur, has_table=True))
+                            n += 1
+                            cur = header_rows + "\n" + row
+                        else:
+                            cur += "\n" + row
+                    block = cur
+                else:
+                    block = (block + "\n" + table_text).strip() if block else table_text
+                continue
             candidate = (block + "\n" + line).strip() if block else line.strip()
             if len(candidate) > max_chars and block:
                 chunks.append(_make_chunk(doc, n, heading_path, block))
@@ -119,6 +147,7 @@ def chunk_document(doc: Document, max_chars: int = 1200, overlap_chars: int = 22
                 block = block[-overlap_chars:] + "\n" + line.strip()
             else:
                 block = candidate
+            i += 1
         if block.strip():
             chunks.append(_make_chunk(doc, n, heading_path, block))
             n += 1
@@ -135,7 +164,7 @@ def chunk_document(doc: Document, max_chars: int = 1200, overlap_chars: int = 22
     return merged
 
 
-def _make_chunk(doc: Document, n: int, heading_path: str, text: str) -> Chunk:
+def _make_chunk(doc: Document, n: int, heading_path: str, text: str, has_table: bool = False) -> Chunk:
     text = text.strip()
     breadcrumb = f"{doc.title} > {heading_path}" if heading_path else doc.title
     return Chunk(
@@ -148,4 +177,5 @@ def _make_chunk(doc: Document, n: int, heading_path: str, text: str) -> Chunk:
         heading=heading_path,
         text=f"[{breadcrumb}]\n{text}",
         start_char=0,
+        has_table=has_table,
     )

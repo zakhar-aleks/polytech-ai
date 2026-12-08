@@ -245,9 +245,9 @@ function scanContent(c: string, resolveFont: (name: string | null) => Map<number
       if (c.slice(k2, k2 + 2) === 'Tf') { curFont = name; i = k2 + 2; continue; }
       i = j; continue;
     }
-    if ((ch >= 'A' && ch <= 'Z') || ch === '*' || ch === '\'') {
+    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch === '*' || ch === '\'' || ch === '"') {
       let j = i;
-      while (j < n && ((c[j] >= 'A' && c[j] <= 'Z') || c[j] === '*' || c[j] === '\'')) j++;
+      while (j < n && /[A-Za-z*'"]/.test(c[j])) j++;
       const op = c.slice(i, j);
       if (op === 'Td' || op === 'TD' || op === 'T*') out.push(' ');
       i = j; continue;
@@ -275,7 +275,14 @@ function* findObjs(data: Uint8Array) {
   }
 }
 
-export async function extractPdfText(pdfBytes: Uint8Array, maxChars = 20000): Promise<string> {
+interface PdfSetup {
+  streamOf: (o: { num: number; dict: string; stream: Uint8Array | null }) => Uint8Array | null;
+  resolveFont: (name: string | null) => Map<number, number | string>;
+  objs: { num: number; dict: string; stream: Uint8Array | null }[];
+  budget: { scanned: number };
+}
+
+async function setupPdf(pdfBytes: Uint8Array): Promise<PdfSetup> {
   if (pdfBytes.length > MAX_COMPRESSED) throw new Error('PDF too large for in-worker parsing');
   const data = pdfBytes;
 
@@ -374,6 +381,17 @@ export async function extractPdfText(pdfBytes: Uint8Array, maxChars = 20000): Pr
   }
 
   const budget = { scanned: 0 };
+  const resolveFont = (fname: string | null) => {
+    const fObj = fname ? nameToFont.get(fname) : undefined;
+    const fi = fObj !== undefined ? fontInfo.get(fObj) : null;
+    if (fi) return (fi.toUni as Map<number, number | string>) ?? (fi.ffMap as Map<number, number | string>) ?? union;
+    return union;
+  };
+  return { streamOf, resolveFont, objs, budget };
+}
+
+export async function extractPdfText(pdfBytes: Uint8Array, maxChars = 20000): Promise<string> {
+  const { streamOf, resolveFont, objs, budget } = await setupPdf(pdfBytes);
   const out: string[] = [];
   for (const o of objs) {
     const s = streamOf(o);
@@ -382,12 +400,7 @@ export async function extractPdfText(pdfBytes: Uint8Array, maxChars = 20000): Pr
     const head = latin.decode(s.subarray(0, Math.min(4000, s.length)));
     if (!head.includes('BT')) continue;
     const c = s.length > 4_000_000 ? latin.decode(s.subarray(0, 4_000_000)) : latin.decode(s);
-    const text = scanContent(c, (fname) => {
-      const fObj = fname ? nameToFont.get(fname) : undefined;
-      const fi = fObj !== undefined ? fontInfo.get(fObj) : null;
-      if (fi) return (fi.toUni as Map<number, number | string>) ?? (fi.ffMap as Map<number, number | string>) ?? union;
-      return union;
-    }, budget);
+    const text = scanContent(c, resolveFont, budget);
     out.push(text.replace(/[ \t]+/g, ' '));
     if (budget.scanned >= MAX_CONTENT_SCANNED) break;
   }
@@ -396,4 +409,102 @@ export async function extractPdfText(pdfBytes: Uint8Array, maxChars = 20000): Pr
     .replace(/\s+/g, ' ')
     .slice(0, maxChars)
     .trim();
+}
+
+/* ---------- position-aware extraction (for table/grid PDFs like the grafiks) ---------- */
+
+export interface PdfCell { s: string; x: number; y: number }
+
+/** Like scanContent, but tracks the text matrix (Tm/Td/TD/T*) and emits one cell
+ *  per shown string with its (x, y) origin — enough to bucket grid cells into
+ *  columns even when empty cells produce no tokens. */
+function scanContentCells(c: string, resolveFont: (name: string | null) => Map<number, number | string>, budget: { scanned: number }): PdfCell[] {
+  const out: PdfCell[] = [];
+  const n = c.length;
+  let i = 0;
+  let curFont: string | null = null;
+  let tx = 0, ty = 0, leading = 0;
+  const nums: number[] = [];
+  const mapFor = () => resolveFont(curFont);
+  const fontName = /^[A-Za-z][A-Za-z0-9]*$/;
+  const emit = (s: string) => { if (s) out.push({ s, x: tx, y: ty }); };
+  while (i < n && budget.scanned < MAX_CONTENT_SCANNED && out.length < 40000) {
+    const ch = c[i];
+    if (ch === '<') {
+      if (c[i + 1] === '<') {
+        let depth = 0, j = i;
+        while (j < n) { if (c[j] === '<' && c[j + 1] === '<') { depth++; j += 2; } else if (c[j] === '>' && c[j + 1] === '>') { depth--; j += 2; if (!depth) break; } else j++; }
+        i = j; continue;
+      }
+      let j = c.indexOf('>', i + 1);
+      if (j < 0) break;
+      emit(decodeHexToStr(c.slice(i + 1, j), mapFor()));
+      i = j + 1; budget.scanned += j - i; continue;
+    }
+    if (ch === '(') {
+      let j = i + 1, depth = 1, lit = '';
+      while (j < n && depth > 0) {
+        const cc = c[j];
+        if (cc === '\\') { lit += c[j + 1] ?? ''; j += 2; continue; }
+        if (cc === '(') depth++;
+        else if (cc === ')') { depth--; if (!depth) break; }
+        lit += cc; j++;
+      }
+      emit(lit);
+      i = j + 1; continue;
+    }
+    if (ch === '[') {
+      let j = i + 1, arr = '';
+      while (j < n && c[j] !== ']') { arr += c[j]; j++; if (j - i > 8192) break; }
+      for (const hm of arr.matchAll(/<([0-9A-Fa-f\s]+)>/g)) emit(decodeHexToStr(hm[1], mapFor()));
+      i = j + 1; continue;
+    }
+    if (ch === '/') {
+      let j = i + 1;
+      while (j < n && fontName.test(c[j])) j++;
+      const name = c.slice(i + 1, j);
+      let k = j; while (k < n && (c[k] === ' ' || c[k] === '\n' || c[k] === '\r' || c[k] === '\t')) k++;
+      let m = k; while (m < n && /[0-9.]/.test(c[m])) m++;
+      let k2 = m; while (k2 < n && (c[k2] === ' ' || c[k2] === '\n' || c[k2] === '\r' || c[k2] === '\t')) k2++;
+      if (c.slice(k2, k2 + 2) === 'Tf') { curFont = name; i = k2 + 2; continue; }
+      i = j; continue;
+    }
+    if (ch >= '0' && ch <= '9' || ch === '-' || ch === '.') {
+      let j = i;
+      while (j < n && /[0-9.\-]/.test(c[j])) j++;
+      const v = parseFloat(c.slice(i, j));
+      if (Number.isFinite(v)) { nums.push(v); if (nums.length > 8) nums.shift(); }
+      i = j; budget.scanned += j - i; continue;
+    }
+    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch === '*' || ch === '\'' || ch === '"') {
+      let j = i;
+      while (j < n && /[A-Za-z*'"]/.test(c[j])) j++;
+      const op = c.slice(i, j);
+      if (op === 'Tm' && nums.length >= 6) { tx = nums[nums.length - 2]; ty = nums[nums.length - 1]; }
+      else if (op === 'BT') { tx = 0; ty = 0; } // BT resets the text matrix to identity
+      else if (op === 'Td' && nums.length >= 2) { tx += nums[nums.length - 2]; ty += nums[nums.length - 1]; }
+      else if (op === 'TD' && nums.length >= 2) { leading = nums[nums.length - 1]; tx += nums[nums.length - 2]; ty += nums[nums.length - 1]; }
+      else if (op === 'T*') { ty -= leading; }
+      nums.length = 0;
+      i = j; continue;
+    }
+    i++;
+    budget.scanned++;
+  }
+  return out;
+}
+
+export async function extractPdfCells(pdfBytes: Uint8Array): Promise<PdfCell[]> {
+  const { streamOf, resolveFont, objs, budget } = await setupPdf(pdfBytes);
+  const out: PdfCell[] = [];
+  for (const o of objs) {
+    const s = streamOf(o);
+    if (!s) continue;
+    const head = latin.decode(s.subarray(0, Math.min(4000, s.length)));
+    if (!head.includes('BT')) continue;
+    const c = s.length > 4_000_000 ? latin.decode(s.subarray(0, 4_000_000)) : latin.decode(s);
+    out.push(...scanContentCells(c, resolveFont, budget));
+    if (budget.scanned >= MAX_CONTENT_SCANNED) break;
+  }
+  return out;
 }

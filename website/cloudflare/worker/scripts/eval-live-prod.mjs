@@ -17,6 +17,8 @@ const QUESTIONS = [
   { q: 'Коли канікули після зимової сесії 2026/2027?', kind: 'dates', expect: ['1 лютого 2027', '14 лютого 2027'] },
   { q: 'Коли зимові канікули 2026/2027 (до сесії)?', kind: 'dates', expect: ['21 грудня 2026', '10 січня 2027'] },
   { q: 'Коли починається осінній семестр 2026/2027?', kind: 'dates', expect: ['7 вересня 2026'] },
+  { q: 'Коли зимова сесія 2026/2027 для магістратури денної форми навчання?', kind: 'dates', expect: ['11 січня 2027', '31 січня 2027'] },
+  { q: 'Коли зимова екзаменаційна сесія 2026/2027 для бакалаврів заочної форми навчання?', kind: 'dates', expect: ['11 січня 2027', '31 січня 2027'] },
   { q: 'Де дивитися розклад занять студенту НУЛП?', kind: 'prose', expect: ['student.lpnu.ua'] },
   { q: 'Які документи потрібні для поселення в гуртожиток?', kind: 'prose', expectAny: ['заяв', 'паспорт', 'оригінал'] },
 ];
@@ -69,20 +71,20 @@ async function main() {
           try { j = JSON.parse(txt); } catch { j = null; }
           tries++;
           if (j || res.ok) break;
-          await new Promise((r2) => setTimeout(r2, 2000)); // transient 5xx/HTML — retry once
+          await new Promise((r2) => setTimeout(r2, 4000)); // transient 5xx/HTML — retry once
         } while (tries < 2);
-        if (!j) { runs.push('ERROR HTTP ' + res.status + ' non-JSON'); continue; }
-        if (!res.ok) { runs.push('ERROR HTTP ' + res.status + ': ' + JSON.stringify(j).slice(0, 200)); }
+        if (!j) { runs.push('ERROR HTTP ' + res.status + ' non-JSON'); }
+        else if (!res.ok) { runs.push('ERROR HTTP ' + res.status + ': ' + JSON.stringify(j).slice(0, 200)); }
         else {
           const { sigOk, plain } = s.open(j.enc, j.sig, keys.sigPk);
           const payload = JSON.parse(plain);
           runs.push((sigOk ? '' : '[SIG-FAIL] ') + (payload.answer ?? plain));
         }
       } catch (e) { runs.push('ERROR: ' + e.message); }
-      await new Promise((res) => setTimeout(res, 800));
+      await new Promise((res) => setTimeout(res, 1800));
     }
     const norm = (a) => a.toLowerCase();
-    const dateAlt = (s) => { const m = s.match(/(\d+) (\w+) (\d{4})/); if (!m) return []; const mm = { січня: '01', лютого: '02', березня: '03', квітня: '04', травня: '05', червня: '06', липня: '07', серпня: '08', вересня: '09', жовтня: '10', листопада: '11', грудня: '12' }[m[2]]; return [`${m[1]} ${m[2]}`, `${String(m[1]).padStart(2, '0')}.${mm}.${m[3]}`]; };
+    const dateAlt = (s) => { const m = s.match(/(\d+) (\w+) (\d{4})/); if (!m) return []; const mm = { січня: '01', лютого: '02', березня: '03', квітня: '04', травня: '05', червня: '06', липня: '07', serpня: '08', вересня: '09', жовтня: '10', листопада: '11', грудня: '12' }[m[2]]; return [`${m[1]} ${m[2]}`, `${String(m[1]).padStart(2, '0')}.${mm}.${m[3]}`]; };
     const scoreRun = (a) => {
       if (a.startsWith('ERROR')) return false;
       const n = norm(a);

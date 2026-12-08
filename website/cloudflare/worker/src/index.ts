@@ -6,9 +6,9 @@ import { deriveKey, encrypt, decrypt, decryptBytes, EncBlob } from './e2e';
 import BUNDLED_PROMPT from './prompt.gen';
 
 import { isDanger, isExamCheat, dangerReply, cheatReply } from './danger';
-import { setWebtoolsKV, webSearch, fetchPage } from './webtools';
+import { setWebtoolsKV, setWebtoolsEnv, webSearch, fetchPage, fetchGrafikSummary } from './webtools';
 import { runChat } from './llm';
-import { parseGrafik, formatGrafik, titleFromUrl } from './grafik';
+import { titleFromUrl } from './grafik';
 import {
   KEM_ALG, loadServerKeys, publicKeysJson, kemDecapsulate, deriveKeyV2,
   canonicalEncBlob, signCanonical, unb64,
@@ -448,6 +448,7 @@ app.post('/chat', async (c) => {
   // "як підготуватись…"). Danger guard below stays: deterministic, no LLM call.
 
   setWebtoolsKV(c.env.KV as any);
+  setWebtoolsEnv(c.env);
   const index = await loadIndex(c.env);
   const hits: Hit[] = index ? search(index, message, parseInt(c.env.RAG_TOP_K || '6', 10)) : [];
   const sources = [...new Set(hits.flatMap((h) => h.sources))];
@@ -507,25 +508,21 @@ app.post('/chat', async (c) => {
       if (!chosen.length) chosen = links.slice(0, 2);   // last resort
       const pdfUrls = [...new Set(chosen.map((l) => l.url))].slice(0, 2);
       for (const u of pdfUrls) {
+        // schedule grids (grafik*.pdf): deterministic layout-aware parse, KV-cached
+        // by URL+ETag — inject the tiny structured block instead of raw table text
+        if (/grafik/i.test(u)) {
+          const parsed = await fetchGrafikSummary(u).catch(() => null);
+          toolCalls.push({ name: 'fetch_page', args: { url: u, forced: true }, ok: true, resultPreview: (parsed || '').slice(0, 300) });
+          liveParts.push(
+            parsed
+              ? `РОЗПАРСЕНІ ДАТИ ГРАФІКА (детерміновано з PDF, ${new Date().toISOString().slice(0, 10)}):\n${parsed}`
+              : `fetch_page(${u}) — графік не вдалося розпарсити; див. сторінку hrafiky-navchalnoho-protsesu`,
+          );
+          continue;
+        }
         const pdfRaw = await fetchPage(u, 8000).catch(() => '{}');
         toolCalls.push({ name: 'fetch_page', args: { url: u, forced: true }, ok: true, resultPreview: pdfRaw.slice(0, 300) });
-        let pdfText = '';
-        try { pdfText = JSON.parse(pdfRaw)?.text || ''; } catch { pdfText = pdfRaw; }
-        // deterministic parse of the schedule grid, KV-cached like the raw text;
-        // inject the tiny structured block INSTEAD of 20k chars of raw table
-        let parsed = c.env.KV ? await c.env.KV.get(`grafikparsed:v2:${u}`).catch(() => null) : null;
-        if (!parsed && pdfText) {
-          const sum = parseGrafik(pdfText, u);
-          if (sum) {
-            parsed = formatGrafik(sum);
-            await c.env.KV?.put(`grafikparsed:v2:${u}`, parsed, { expirationTtl: 7 * 24 * 3600 }).catch(() => null);
-          }
-        }
-        liveParts.push(
-          parsed
-            ? `РОЗПАРСЕНІ ДАТИ ГРАФІКА (детерміновано з PDF, ${new Date().toISOString().slice(0, 10)}):\n${parsed}`
-            : `fetch_page(${u}) — таблицю не вдалося розпарсити, обривок: ${pdfRaw.slice(0, 3000)}`,
-        );
+        liveParts.push(`fetch_page(${u}): ${pdfRaw.slice(0, 6000)}`);
       }
       liveContext = liveParts.join('\n\n');
     } catch { liveContext = ''; }
