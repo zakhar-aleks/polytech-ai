@@ -318,8 +318,9 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     const fetchTtsChunk = async (chunk: string, signal: AbortSignal): Promise<Uint8Array> => {
       const enc = await encryptText(chunk);
       const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enc }), signal });
+      if (res.status === 401) { bounceToLogin(); throw new Error('session expired'); }
       const d: any = await res.json().catch(() => ({}));
-      if (!res.ok || !d.enc) throw new Error(d.error || 'tts failed');
+      if (!res.ok || !d.enc) throw new Error(d.error || `tts HTTP ${res.status}`);
       const payload = JSON.parse(await decryptText(d.enc));
       return Uint8Array.from(atob(payload.audio), (c) => c.charCodeAt(0));
     };
@@ -574,6 +575,15 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
           res = await fetch('/api/chat', { method: 'POST', body: fd2 });
           html = await res.text();
         }
+        if (!res.ok) {
+          // transient failure (429 rate limit, 5xx/CPU-limit error page, …) — retry once,
+          // then surface a visible error instead of inserting an HTML error page as a message
+          await new Promise((r) => setTimeout(r, 2500));
+          res = await fetch('/api/chat', { method: 'POST', body: fd });
+          html = await res.text();
+          if (res.status === 401) { bounceToLogin(); return; }
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         messages.insertAdjacentHTML('beforeend', html);
         thinking.remove();
         // bind this response bubble to the v2 secret used for its request (if v2)
@@ -586,11 +596,13 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         messages.scrollTop = messages.scrollHeight;
         await decryptBubbles(messages);
         saveChat();
-      } catch {
+      } catch (e: any) {
         if (hist[hist.length - 1]?.role === 'user' && hist[hist.length - 1]?.content === msg) hist.pop();
         const err = document.createElement('div');
         err.className = 'msg ai';
-        err.textContent = '⚠️ не вдалося надіслати (мережа або сесія). Спробуйте ще раз.';
+        err.textContent = /^HTTP /.test(String(e?.message || ''))
+          ? `⚠️ сервер перевантажений (${e.message}) — спробуйте ще раз за хвилину.`
+          : '⚠️ не вдалося надіслати (мережа або сесія). Спробуйте ще раз.';
         thinking.replaceWith(err);
       } finally {
         sending = false;
