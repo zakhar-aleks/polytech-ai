@@ -30,6 +30,7 @@ export interface GrafikSummary {
 }
 
 const MARKER_LABEL: Record<string, string> = {
+  '•': 'навчання (семестр)',
   'СК': 'семестровий контроль (екзаменаційна сесія)',
   '=': 'канікули',
   'Х': 'практика',
@@ -99,10 +100,10 @@ export function parseGrafik(text: string, url = ''): GrafikSummary | null {
   for (const r of rows) {
     let k = 0;
     while (k < r.markers.length) {
-      const m = r.markers[k];
-      if (BULLETS.has(m)) { k++; continue; }
+      const raw = r.markers[k];
+      const m = BULLETS.has(raw) ? '•' : raw; // normalize bullet codepoints
       let e = k;
-      while (e + 1 < r.markers.length && r.markers[e + 1] === m) e++;
+      while (e + 1 < r.markers.length && (BULLETS.has(r.markers[e + 1]) ? '•' : r.markers[e + 1]) === m) e++;
       const from = dates[k];
       const to = e + 1 < dates.length ? addDays(dates[e + 1], -1) : addDays(dates[e], 6);
       const key = `${m}|${iso(from)}|${iso(to)}`;

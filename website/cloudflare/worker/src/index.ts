@@ -513,12 +513,12 @@ app.post('/chat', async (c) => {
         try { pdfText = JSON.parse(pdfRaw)?.text || ''; } catch { pdfText = pdfRaw; }
         // deterministic parse of the schedule grid, KV-cached like the raw text;
         // inject the tiny structured block INSTEAD of 20k chars of raw table
-        let parsed = c.env.KV ? await c.env.KV.get(`grafikparsed:${u}`).catch(() => null) : null;
+        let parsed = c.env.KV ? await c.env.KV.get(`grafikparsed:v2:${u}`).catch(() => null) : null;
         if (!parsed && pdfText) {
           const sum = parseGrafik(pdfText, u);
           if (sum) {
             parsed = formatGrafik(sum);
-            await c.env.KV?.put(`grafikparsed:${u}`, parsed, { expirationTtl: 7 * 24 * 3600 }).catch(() => null);
+            await c.env.KV?.put(`grafikparsed:v2:${u}`, parsed, { expirationTtl: 7 * 24 * 3600 }).catch(() => null);
           }
         }
         liveParts.push(
