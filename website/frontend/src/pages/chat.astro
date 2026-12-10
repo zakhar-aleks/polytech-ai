@@ -639,7 +639,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       // on follow-ups — the вижимка/assistant answer carries what matters).
       const att = pendingAttachment;
       const sealedText = att ? composeWithAttachment(msg, att) : msg;
-      const bubbleText = att ? `${msg}\n${attachmentMarker(att)}` : msg;
+      const bubbleLabel = att ? `${msg}\n${attachmentMarker(att)}` : msg; // NOT 'bubbleText' — that name is the WeakMap above
       const histText = att ? `${msg} (студент додав файл: ${att.name})` : msg;
       pendingAttachment = null;
       attachChip.hidden = true;
@@ -647,7 +647,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       greet?.remove();
       const div = document.createElement('div');
       div.className = 'msg user';
-      div.textContent = bubbleText;
+      div.textContent = bubbleLabel;
       messages.appendChild(div);
       messages.scrollTop = messages.scrollHeight;
       input.value = '';
