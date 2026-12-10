@@ -2,7 +2,7 @@ name: KB refresh
 
 # Static knowledge-base refresh trigger (review checklist: «постійне оновлення
 # бази … краще тригер поставити на те чи щось змінилось»):
-#   1. monthly (+ manual): hash-check every official lpnu.ua source page listed
+#   1. weekly (+ manual): hash-check every official lpnu.ua source page listed
 #      in knowledge-base/*.md frontmatter against the committed baseline;
 #   2. rebuild the RAG index and open a PR into develop if anything changed;
 #   3. open a review issue when source PAGES changed (curated markdown needs
@@ -11,7 +11,7 @@ name: KB refresh
 
 on:
   schedule:
-    - cron: "0 6 1 * *" # 1st of each month, 06:00 UTC
+    - cron: "0 6 * * 1" # every Monday, 06:00 UTC
   workflow_dispatch:
 
 permissions:
@@ -58,7 +58,7 @@ jobs:
           fi
           git checkout -b "$BRANCH"
           git add -A
-          git commit -m "chore(kb): monthly refresh — index rebuild + source hash baseline"
+          git commit -m "chore(kb): weekly refresh — index rebuild + source hash baseline"
           git push origin "$BRANCH"
           BODY=$(python3 - <<'EOF'
           import json
@@ -75,7 +75,7 @@ jobs:
           EOF
           )
           gh pr create --base develop --head "$BRANCH" \
-            --title "chore(kb): monthly refresh — index rebuild + source baseline" \
+            --title "chore(kb): weekly refresh — index rebuild + source baseline" \
             --body "$BODY"
           echo "created=true" >> "$GITHUB_OUTPUT"
 
