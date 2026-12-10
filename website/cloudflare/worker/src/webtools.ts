@@ -30,6 +30,31 @@ export function setWebtoolsKV(kv: typeof KV) { KV = kv; }
 let MISTRAL_KEY: string | null = null;
 export function setWebtoolsEnv(env: any) { MISTRAL_KEY = env?.MISTRAL_API_KEY || env?.LLM_API_KEY || null; }
 
+/** OCR a user-UPLOADED file (image or PDF) given as a base64 data-URL — the
+ *  chat-attachment path. The bytes arrive E2E-encrypted from the client, are
+ *  OCRed once by the Mistral OCR subprocessor (same boundary as the LLM) and
+ *  are NEVER written to KV/log/storage. Returns markdown or null. */
+export async function ocrDataUrl(dataUrl: string, _mime: string): Promise<string | null> {
+  if (!MISTRAL_KEY) return null;
+  try {
+    const res = await fetch('https://api.mistral.ai/v1/ocr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${MISTRAL_KEY}` },
+      // verified against the live API: images AND PDFs both go through
+      // document.document_url as base64 data-URIs (image_url is rejected)
+      body: JSON.stringify({ model: 'mistral-ocr-latest', document: { type: 'document_url', document_url: dataUrl } }),
+    });
+    if (!res.ok) return null;
+    const j: any = await res.json();
+    const pages: string[] = (j.pages || []).map((p: any) => String(p.markdown || p.text || ''));
+    const md = pages.join('\n\n').trim();
+    return md.length >= 10 ? md : null;
+  } catch {
+    return null;
+  }
+}
+
+
 /** Quality gate for extracted PDF text: real Ukrainian text has a high Cyrillic
  *  share and almost no Latin-Ext/control mojibake (broken CID fonts produce lots
  *  of U+0080–U+02FF). Returns true when the text is usable as-is. */

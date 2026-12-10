@@ -34,11 +34,11 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
       </button>
       <form class="composer" id="chat-form" aria-label="Нове повідомлення">
-        <textarea id="msg-input" name="message" placeholder="Запитання про навчання…" rows="1" autofocus aria-label="Повідомлення"></textarea>
-        <button class="attach" type="button" id="attach-btn" aria-label="Додати файл" title="Додати файл (txt, md, csv, json, код, PDF)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        <button class="attach" type="button" id="attach-btn" aria-label="Додати файл" title="Додати файл (текст, код, PDF, фото, .docx) — або перетягни файл у вікно">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
         </button>
-        <input type="file" id="attach-input" hidden accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yml,.yaml,.ini,.py,.js,.mjs,.ts,.tsx,.jsx,.cpp,.cc,.c,.h,.hpp,.java,.cs,.sql,.html,.css,.go,.rs,.kt,.php,.sh,.bat,.m,.pdf,application/pdf,text/*" aria-label="Файл для аналізу">
+        <input type="file" id="attach-input" hidden accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yml,.yaml,.ini,.py,.js,.mjs,.ts,.tsx,.jsx,.cpp,.cc,.c,.h,.hpp,.java,.cs,.sql,.html,.css,.go,.rs,.kt,.php,.sh,.bat,.m,.pdf,.docx,image/png,image/jpeg,image/webp,image/gif,image/heic" aria-label="Файл для аналізу">
+        <textarea id="msg-input" name="message" placeholder="Запитання про навчання…" rows="1" autofocus aria-label="Повідомлення"></textarea>
         <button class="rec" type="button" id="rec-btn" aria-label="Голосовий ввід" title="Диктуйте запитання">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/></svg>
         </button>
@@ -148,8 +148,9 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     });
     syncSend();
 
-    // File attachments (v1: text/code/md/csv/json + PDF text layer, client-side
-    // only — the extracted text is sealed inside the encrypted message envelope)
+    // File attachments: text/code/md/csv/json read as UTF-8; PDF text layer via
+    // pdf.js (lazy); images & scanned PDFs via the sealed /ocr endpoint; .docx
+    // via mammoth. All inside the encrypted envelope — zero retention.
     const attachBtn = document.getElementById('attach-btn') as HTMLButtonElement;
     const attachInput = document.getElementById('attach-input') as HTMLInputElement;
     const attachChip = document.getElementById('attach-chip') as HTMLElement;
@@ -162,23 +163,92 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       attachNotice.textContent = text;
       attachNotice.hidden = false;
       clearTimeout(attachTimer);
-      attachTimer = setTimeout(() => { attachNotice.hidden = true; }, 5000);
+      attachTimer = setTimeout(() => { attachNotice.hidden = true; }, 6000);
+    };
+
+    // base64 helper (chunked — String.fromCharCode chokes on big arrays)
+    const fileToB64 = async (f: File): Promise<string> => {
+      const buf = new Uint8Array(await f.arrayBuffer());
+      let bin = '';
+      const CH = 0x8000;
+      for (let i = 0; i < buf.length; i += CH) bin += String.fromCharCode(...buf.subarray(i, i + CH));
+      return btoa(bin);
+    };
+    // sealed OCR transport: encrypt with the same PQC v2 envelope, decrypt the
+    // signed response; plaintext fallback for the preview (E2E-off) stack
+    const ocrTransport = async (f: File): Promise<string | string> => {
+      try {
+        const mime = f.type || (/\.\w+$/.test(f.name) ? guessMime(f.name) : 'application/octet-stream');
+        const payload = JSON.stringify({ name: f.name, mime, data: await fileToB64(f) });
+        if (pqcKeys) {
+          const sealed = await encryptTextV2(payload, pqcKeys);
+          const res = await fetch('/api/ocr', { method: 'POST', body: JSON.stringify({ enc: sealed.enc, pqc: sealed.pqc }) });
+          const j = await res.json().catch(() => ({}));
+          if (!res.ok) return String((j as any).error || `OCR HTTP ${res.status}`);
+          const plain = await decryptTextV2((j as any).enc, (j as any).sig, pqcKeys, { ct: sealed.pqc.ct, secret: sealed.secret });
+          return (JSON.parse(plain).text as string) ?? '';
+        }
+        const res = await fetch('/api/ocr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) return String((j as any).error || `OCR HTTP ${res.status}`);
+        return String((j as any).text ?? '');
+      } catch (e: any) {
+        return `Не вдалося обробити файл: ${String(e?.message || e).slice(0, 120)}`;
+      }
+    };
+    const guessMime = (name: string): string => {
+      const ext = name.toLowerCase().split('.').pop() || '';
+      const map: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', heif: 'image/heif', pdf: 'application/pdf' };
+      return map[ext] || 'application/octet-stream';
+    };
+
+    // shared handler for picker + drag&drop
+    const handleFile = async (f: File) => {
+      attachChip.hidden = false;
+      attachChipName.textContent = `${f.name} • обробляю…`;
+      try {
+        const r = await readAttachment(f, ocrTransport);
+        if (typeof r === 'string') { attachChip.hidden = true; showAttachNotice(r); return; }
+        pendingAttachment = r;
+        attachChipName.textContent = r.name + (r.truncated ? ' • обрізано до 20 000 символів' : '');
+        input.focus();
+      } catch (e: any) {
+        attachChip.hidden = true;
+        showAttachNotice(`Не вдалося обробити файл: ${String(e?.message || e).slice(0, 120)}`);
+      }
     };
     attachBtn.addEventListener('click', () => attachInput.click());
     attachInput.addEventListener('change', async () => {
       const f = attachInput.files?.[0];
       attachInput.value = ''; // allow re-picking the same file
-      if (!f) return;
-      const r = await readAttachment(f);
-      if (typeof r === 'string') { showAttachNotice(r); return; }
-      pendingAttachment = r;
-      attachChipName.textContent = r.name + (r.truncated ? ' • обрізано до 20 000 символів' : '');
-      attachChip.hidden = false;
-      input.focus();
+      if (f) await handleFile(f);
     });
     attachRemove.addEventListener('click', () => {
       pendingAttachment = null;
       attachChip.hidden = true;
+    });
+
+    // drag & drop anywhere over the chat
+    let dragDepth = 0;
+    document.addEventListener('dragenter', (e) => {
+      if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+      e.preventDefault();
+      dragDepth++;
+      document.body.classList.add('dropping');
+    });
+    document.addEventListener('dragover', (e) => {
+      if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault();
+    });
+    document.addEventListener('dragleave', () => {
+      if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dropping'); }
+    });
+    document.addEventListener('drop', async (e) => {
+      if (!e.dataTransfer?.files?.length) return;
+      e.preventDefault();
+      dragDepth = 0;
+      document.body.classList.remove('dropping');
+      const f = e.dataTransfer.files[0];
+      if (f) await handleFile(f);
     });
 
     // Manual send flow: htmx attaches its submit listener directly on the form at

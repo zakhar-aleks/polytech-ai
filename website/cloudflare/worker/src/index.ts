@@ -6,7 +6,7 @@ import { deriveKey, encrypt, decrypt, decryptBytes, EncBlob } from './e2e';
 import BUNDLED_PROMPT from './prompt.gen';
 
 import { isDanger, isExamCheat, dangerReply, cheatReply } from './danger';
-import { setWebtoolsKV, setWebtoolsEnv, webSearch, fetchPage, fetchGrafikSummary } from './webtools';
+import { setWebtoolsKV, setWebtoolsEnv, webSearch, fetchPage, fetchGrafikSummary, ocrDataUrl } from './webtools';
 import { runChat } from './llm';
 import { titleFromUrl } from './grafik';
 import { sanitizeAnswer } from './filter';
@@ -281,6 +281,65 @@ app.post('/auth/delete', async (c) => {
   await c.env.KV!.put(`blocked:sess:${sha256(token)}`, '1', { expirationTtl: 3600 }).catch(() => void 0);
   await c.env.KV!.delete(`sess:${sha256(token)}`).catch(() => void 0);
   return c.json({ ok: true, deleted: email ?? null });
+});
+
+// OCR for chat file attachments (photos/scans of tasks, scanned PDFs).
+// E2E: the file arrives sealed (same PQC v2 envelope as /chat), is OCRed once
+// by the Mistral OCR subprocessor and is never stored or logged — only the
+// extracted text goes back, sealed+signed with the same session key.
+app.post('/ocr', async (c) => {
+  if (!(await rateLimit(c.env, 'ocr', 20, 60))) return c.json({ error: 'Too many requests' }, 429);
+  setWebtoolsKV(c.env.KV as any);
+  setWebtoolsEnv(c.env); // ocrDataUrl reads MISTRAL_KEY from this module state
+  const token = await auth(c);
+  if (!token) return c.json({ error: 'Missing session. Sign in with your @lpnu.ua account.' }, 401);
+
+  const body = await c.req.json().catch(() => ({}));
+  let key = deriveKey(token);
+  let payloadStr = '';
+  let isV2 = false;
+  let serverKeys: Awaited<ReturnType<typeof loadServerKeys>> | null = null;
+
+  if (body.enc && body.pqc?.alg === KEM_ALG && typeof body.pqc?.ct === 'string') {
+    serverKeys = await loadServerKeys(c.env.KV, { kem: c.env.PQC_KEM_SK, sig: c.env.PQC_SIG_SK });
+    try {
+      const pqSecret = kemDecapsulate(serverKeys.kemSk, body.pqc.ct);
+      key = deriveKeyV2(token, pqSecret, unb64(body.pqc.ct));
+      payloadStr = decrypt(key, body.enc as EncBlob);
+      isV2 = true;
+    } catch {
+      return c.json({ error: 'Cannot decrypt attachment (PQC v2)' }, 400);
+    }
+  } else if (body.enc) {
+    if (c.env.E2E_PQC_ENFORCE === 'true') return c.json({ error: 'E2E_PQC_ENFORCE=true: send pqc with enc' }, 400);
+    try { payloadStr = decrypt(key, body.enc as EncBlob); } catch { return c.json({ error: 'Cannot decrypt attachment' }, 400); }
+  } else {
+    if (c.env.E2E_ENFORCE === 'true' || c.env.E2E_PQC_ENFORCE === 'true')
+      return c.json({ error: 'Encrypted attachment required (enc' + (c.env.E2E_PQC_ENFORCE === 'true' ? ' + pqc' : '') + ')' }, 400);
+    payloadStr = JSON.stringify({ name: String(body.name || ''), mime: String(body.mime || ''), data: String(body.data || '') });
+  }
+
+  let payload: any = null;
+  try { payload = JSON.parse(payloadStr); } catch { return c.json({ error: 'Bad payload' }, 400); }
+  const mime = String(payload.mime || '').toLowerCase();
+  const dataB64 = String(payload.data || '');
+  // 8 MB decoded cap; only images and PDFs — nothing else reaches the subprocessor
+  if (!/^(image\/(png|jpe?g|webp|gif|heic|heif))$|^application\/pdf$/.test(mime) || !dataB64)
+    return c.json({ error: 'Unsupported attachment type' }, 415);
+  if (dataB64.length > (8 * 1024 * 1024 * 4) / 3)
+    return c.json({ error: 'Attachment too large (max 8 MB)' }, 413);
+
+  const dataUrl = `data:${mime};base64,${dataB64}`;
+  const text = await ocrDataUrl(dataUrl, mime);
+  if (!text) return c.json({ error: 'Не вдалося розпізнати текст (OCR). Спробуй чіткіше фото або текстовий файл.' }, 502);
+  const capped = text.slice(0, 20000);
+
+  if (isV2 && serverKeys) {
+    const enc = encrypt(key, JSON.stringify({ text: capped }));
+    const sig = signCanonical(serverKeys.sigSk, canonicalEncBlob(enc.iv, enc.tag, enc.ct));
+    return c.json({ v: 2, enc, sig, sigAlg: 'ML-DSA-65' });
+  }
+  return body.enc ? c.json({ enc: encrypt(key, JSON.stringify({ text: capped })) }) : c.json({ text: capped });
 });
 
 app.post('/tts', async (c) => {

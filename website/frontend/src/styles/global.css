@@ -337,10 +337,13 @@ html[data-motion="reduced"] .tdots i { animation: none !important; opacity: 1; t
 .composer .send:active:not(:disabled) { transform: scale(.92); }
 .composer .send:disabled { opacity: .35; cursor: default; }
 
-/* Attach button — same affordance as rec, ghosted */
-.composer .attach { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 0; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; margin-bottom: 2px; transition: color .15s; }
+/* Attach button — left of the textarea, vertically centered */
+.composer .attach { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 0; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; align-self: center; transition: color .15s; }
 .composer .attach:hover { color: var(--accent); }
 .composer .attach:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* drag & drop over the chat */
+body.dropping .composer { outline: 2px dashed var(--accent); outline-offset: 3px; }
+body.dropping #messages { opacity: .55; }
 
 /* Pending-attachment chip above the composer */
 .attach-chip {

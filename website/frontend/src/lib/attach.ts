@@ -1,23 +1,26 @@
 /**
- * File attachments for the chat (v1 — text & PDF, fully client-side).
+ * File attachments for the chat — fully client-side extraction + sealed OCR.
  *
- * Privacy model: the file NEVER leaves the browser in plaintext and is never
- * stored anywhere. Its extracted text is embedded into the user message and
- * sealed through the same E2E PQC v2 envelope as the message itself — the
- * worker sees only the encrypted blob it already handles; no new endpoint,
- * no retention, no new attack surface.
+ * Privacy model: files NEVER leave the browser in plaintext and are never
+ * stored anywhere. Text-like files and PDF text layers are extracted in the
+ * browser (pdf.js). Images and scanned PDFs are sealed with the same E2E PQC
+ * v2 envelope as chat messages and sent to the worker's /ocr endpoint, which
+ * forwards them once to the Mistral OCR subprocessor (the same boundary the
+ * LLM prompts already cross) and returns the extracted text sealed+signed.
+ * The final text is embedded into the user message — the same envelope, the
+ * same zero-retention path.
  *
- * Supported: text-like files (txt/md/csv/json/log + common code files) read
- * directly as UTF-8, and PDFs (text layer extracted in-browser with pdf.js,
- * lazy-loaded). Everything else is rejected client-side.
- *
- * Caps: 5 MB raw file, 20 000 chars of extracted text (truncated with a note)
- * — small-model context budget; the system prompt + RAG context + live block
- * already consume most of it.
+ * Supported: txt/md/csv/json/log + code files; PDF (text layer, OCR fallback);
+ * images png/jpg/webp/gif/heic (OCR); .docx (mammoth, in-browser).
  */
 
-const MAX_RAW_BYTES = 5 * 1024 * 1024;
+const MAX_RAW_BYTES = 8 * 1024 * 1024; // images / pdf / docx
+const MAX_TEXT_RAW_BYTES = 5 * 1024 * 1024; // plain text files
 export const MAX_TEXT_CHARS = 20_000;
+
+/** OCR transport injected from chat.astro (has session token + PQC keys).
+ *  Returns extracted text, or an error string. */
+export type OcrFn = (file: File) => Promise<string | string>;
 
 const TEXT_EXT = [
   '.txt', '.md', '.markdown', '.csv', '.tsv', '.json', '.log', '.xml', '.yml', '.yaml', '.ini',
@@ -30,32 +33,73 @@ export interface Attachment { name: string; text: string; truncated: boolean }
 export function isPdf(f: File): boolean {
   return /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
 }
-
+export function isImage(f: File): boolean {
+  return /^image\/(png|jpe?g|webp|gif|heic|heif)$/i.test(f.type) || /\.(png|jpe?g|webp|gif|heic|heif)$/i.test(f.name);
+}
+export function isDocx(f: File): boolean {
+  return /\.docx$/i.test(f.name);
+}
 export function isTextLike(f: File): boolean {
   return TEXT_EXT.some((e) => f.name.toLowerCase().endsWith(e)) || f.type.startsWith('text/');
 }
 
+const busy = { reading: false };
+
 /** Read a user-picked file into capped plaintext. Errors come back as strings. */
-export async function readAttachment(f: File): Promise<Attachment | string> {
-  if (f.size > MAX_RAW_BYTES) {
-    return `Файл завеликий (${(f.size / 1024 / 1024).toFixed(1)} МБ) — максимум 5 МБ.`;
-  }
-  let text: string;
-  if (isPdf(f)) {
-    const err = await extractPdfText(f);
-    if (typeof err === 'string') return err;
-    text = err;
-    if (!text.trim()) {
-      return 'У цьому PDF немає текстового шару (скан/зображення). Спробуй текстовий файл або скопіюй текст вручну.';
+export async function readAttachment(f: File, ocr?: OcrFn): Promise<Attachment | string> {
+  if (busy.reading) return 'Зачекай — попередній файл ще обробляється.';
+  busy.reading = true;
+  try {
+    const rawCap = isTextLike(f) ? MAX_TEXT_RAW_BYTES : MAX_RAW_BYTES;
+    if (f.size > rawCap) {
+      return `Файл завеликий (${(f.size / 1024 / 1024).toFixed(1)} МБ) — максимум ${(rawCap / 1024 / 1024)} МБ.`;
     }
-  } else if (isTextLike(f)) {
-    text = await f.text();
-  } else {
-    return 'Цей формат не підтримується. Додай текстовий файл (txt, md, csv, json, код) або PDF з текстовим шаром.';
+    let text: string;
+
+    if (isImage(f)) {
+      if (!ocr) return 'Фото не можна обробити без шифрованого з\'єднання — онови сторінку.';
+      const r = await ocr(f);
+      if (typeof r === 'string' && !looksLikeText(r)) return r; // error message from transport
+      if (typeof r === 'string' && looksLikeText(r)) text = r;
+      else return 'Не вдалося розпізнати текст на фото. Спробуй чіткіше фото або текстовий файл.';
+      if (!text.trim()) return 'На фото не вдалося знайти тексту. Спробуй чіткіше фото або текстовий файл.';
+    } else if (isDocx(f)) {
+      try {
+        const mammoth: any = (await import('mammoth/mammoth.browser')).default ?? (await import('mammoth/mammoth.browser'));
+        const { value } = await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() });
+        text = value || '';
+        if (!text.trim()) return 'У цьому .docx немає тексту (можливо, лише зображення).';
+      } catch {
+        return 'Не вдалося прочитати .docx — спробуй скопіювати текст або зберегти як PDF.';
+      }
+    } else if (isPdf(f)) {
+      const extracted = await extractPdfText(f);
+      if (typeof extracted === 'string') return extracted; // hard error
+      text = extracted;
+      if (!text.trim()) {
+        // scanned PDF — OCR fallback through the sealed endpoint
+        if (!ocr) return 'У цьому PDF немає текстового шару (скан).';
+        const r = await ocr(f);
+        if (typeof r === 'string' && looksLikeText(r)) text = r;
+        else return 'У цьому PDF немає текстового шару (скан), і OCR не розпізнав тексту. Скопіюй текст вручну.';
+      }
+    } else if (isTextLike(f)) {
+      text = await f.text();
+    } else {
+      return 'Цей формат не підтримується. Додай текстовий файл, код, PDF, фото (png/jpg) або .docx.';
+    }
+
+    const truncated = text.length > MAX_TEXT_CHARS;
+    if (truncated) text = text.slice(0, MAX_TEXT_CHARS);
+    return { name: f.name, text, truncated };
+  } finally {
+    busy.reading = false;
   }
-  const truncated = text.length > MAX_TEXT_CHARS;
-  if (truncated) text = text.slice(0, MAX_TEXT_CHARS);
-  return { name: f.name, text, truncated };
+}
+
+function looksLikeText(s: string): boolean {
+  // transport errors are short human messages; OCR output is longer structured text
+  return s.trim().length >= 10;
 }
 
 async function extractPdfText(f: File): Promise<string | string> {
