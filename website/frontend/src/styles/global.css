@@ -223,6 +223,16 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 .msg.ai li { margin: 3px 0; }
 .msg.ai hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
 .msg.ai code { background: var(--ai-bubble); border: 1px solid var(--border); padding: 1px 5px; border-radius: var(--r-sm); font-size: 0.812rem; }
+.msg.ai pre.code-block, .prose pre.code-block {
+  background: var(--navy); border: 1px solid var(--navy); border-radius: 10px;
+  padding: 12px 14px; margin: 0 0 8px; overflow-x: auto; white-space: pre;
+}
+.msg.ai pre.code-block:last-child, .prose pre.code-block:last-child { margin-bottom: 0; }
+.msg.ai pre.code-block code, .prose pre.code-block code {
+  background: transparent; border: 0; padding: 0; border-radius: 0;
+  color: #e8ecf5; font-size: 0.812rem; white-space: pre;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
 .msg.ai strong { font-weight: 700; }
 .msg.ai a { color: var(--link); }
 .msg .sources { margin-top: 10px; font-size: 0.781rem; color: var(--muted); }

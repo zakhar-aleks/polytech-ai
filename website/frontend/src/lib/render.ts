@@ -59,6 +59,16 @@ export function renderBlocks(escapedHtml: string): string {
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i];
     let m: RegExpMatchArray | null;
+    // fenced code block ```lang ... ``` (input is already escaped, so buf is safe)
+    if (/^\s*```/.test(ln)) {
+      flushPara(); flushList();
+      const lang = esc(ln.trim().slice(3).trim().replace(/[^a-zA-Z0-9+-]/g, ''));
+      const buf: string[] = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
+      out.push(`<pre class="code-block"><code${lang ? ` class="lang-${lang}"` : ''}>${buf.join('\n')}</code></pre>`);
+      continue;
+    }
     if (/^\s*(?:---|\*\*\*|___)\s*$/.test(ln)) { flushPara(); flushList(); out.push('<hr/>'); continue; }
     if (/^\s*\|.*\|\s*$/.test(ln)) {
       flushPara(); flushList();
