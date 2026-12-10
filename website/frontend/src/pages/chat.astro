@@ -689,6 +689,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
           const el = thinking;
           el.classList.remove('thinking');
           el.classList.add('ai', 'streaming');
+          el.dataset.promoted = '1'; // the answer renders INTO this bubble — finally() must not remove it
           let acc = '';
           let lastPaint = 0;
           const paint = (force = false) => {
@@ -758,6 +759,11 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
             }
             messages.scrollTop = messages.scrollHeight;
             saveChat();
+          } else {
+            // stream ended without a final event — keep the partial answer visible
+            el.classList.remove('streaming');
+            el.innerHTML = renderSafe(acc || '(відповідь перервалася — спробуйте ще раз)');
+            messages.scrollTop = messages.scrollHeight;
           }
           pendingV2 = null;
           return;
@@ -814,7 +820,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         thinking.replaceWith(err);
       } finally {
         sending = false;
-        thinking.remove();
+        if (!thinking.dataset.promoted) thinking.remove(); // streamed answers render INTO the thinking bubble
         messages.removeAttribute('aria-busy');
         syncSend();
       }
