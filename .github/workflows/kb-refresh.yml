@@ -1,0 +1,104 @@
+name: KB refresh
+
+# Static knowledge-base refresh trigger (review checklist: «постійне оновлення
+# бази … краще тригер поставити на те чи щось змінилось»):
+#   1. monthly (+ manual): hash-check every official lpnu.ua source page listed
+#      in knowledge-base/*.md frontmatter against the committed baseline;
+#   2. rebuild the RAG index and open a PR into develop if anything changed;
+#   3. open a review issue when source PAGES changed (curated markdown needs
+#      a human — the trigger reports, it never rewrites content on its own).
+# No change → no-op, no PR, no issue.
+
+on:
+  schedule:
+    - cron: "0 6 1 * *" # 1st of each month, 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: kb-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Detect changed lpnu.ua sources
+        id: sources
+        run: python3 .github/scripts/kb_source_check.py
+
+      - name: Rebuild RAG index
+        run: |
+          cd rag
+          python3 -m polytech_rag ingest
+          cp index/polytech-index.json ../website/cloudflare/worker/src/polytech-index.json
+
+      - name: Open PR if index or baseline changed
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: chore/kb-refresh-${{ github.run_id }}
+        run: |
+          git config user.name "polytech-ai-bot"
+          git config user.email "actions@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "nothing changed — no PR needed"
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git checkout -b "$BRANCH"
+          git add -A
+          git commit -m "chore(kb): monthly refresh — index rebuild + source hash baseline"
+          git push origin "$BRANCH"
+          BODY=$(python3 - <<'EOF'
+          import json
+          d = json.load(open('/tmp/kb-changed.json'))
+          lines = ["Automated KB refresh: rebuilt RAG index and refreshed the source-hash baseline.", ""]
+          if d["changed"]:
+              lines += ["**Changed lpnu.ua source pages (curated markdown needs review):**", ""]
+              lines += [f"- {u}" for u in d["changed"]]
+          if d["unreachable"]:
+              lines += ["", "**Unreachable (kept previous hash):**", ""]
+              lines += [f"- {u}" for u in d["unreachable"]]
+          lines += ["", "_Index rebuild is deterministic; the changed-pages list is informational for the reviewer._"]
+          print("\n".join(lines))
+          EOF
+          )
+          gh pr create --base develop --head "$BRANCH" \
+            --title "chore(kb): monthly refresh — index rebuild + source baseline" \
+            --body "$BODY"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open review issue when source pages changed
+        if: steps.sources.outputs.changed != '0' && steps.pr.outputs.created != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BODY=$(python3 - <<'EOF'
+          import json
+          d = json.load(open('/tmp/kb-changed.json'))
+          lines = ["Official lpnu.ua pages that the knowledge base cites have changed.",
+                   "", "The curated markdown in `knowledge-base/` needs a manual review/update:",
+                   ""]
+          lines += [f"- {u}" for u in d["changed"]]
+          if d["unreachable"]:
+              lines += ["", "Unreachable during check (kept previous hash):"]
+              lines += [f"- {u}" for u in d["unreachable"]]
+          lines += ["", "_After updating the markdown, rerun the KB refresh workflow to rebuild the index._"]
+          print("\n".join(lines))
+          EOF
+          )
+          gh issue create \
+            --title "KB sources changed on lpnu.ua — review needed" \
+            --body "$BODY" \
+            --label "kb-refresh"
