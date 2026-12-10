@@ -359,6 +359,14 @@ body.dropping #messages { opacity: .55; }
 .attach-chip .chip-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
 .attach-notice { margin: 0 4px 6px; font-size: 0.781rem; color: var(--err-ink); }
 
+/* Streaming answer: live caret while deltas arrive */
+.msg.ai.streaming .stream-caret {
+  display: inline-block; width: 0.5em; height: 1em; margin-left: 2px; vertical-align: text-bottom;
+  background: var(--accent); animation: caret-blink 1s steps(2, start) infinite;
+}
+@keyframes caret-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .msg.ai.streaming .stream-caret { animation: none; } }
+
 
 .chat-foot { display: flex; justify-content: center; padding: 10px 0 2px; }
 .linklike { border: 0; background: none; color: var(--muted); font-size: 0.78rem; cursor: pointer; text-decoration: underline; font-family: inherit; padding: 4px 8px; }

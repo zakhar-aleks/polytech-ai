@@ -676,13 +676,89 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
           pendingV2 = null;
         }
         fd.set('encHistory', await encHistoryFor());
+        if (pqcKeys) fd.set('stream', '1'); // SSE streaming (v2 only) — deltas render live
         let res = await fetch('/api/chat', { method: 'POST', body: fd });
-        let html = await res.text();
         if (res.status === 401) {
           // session expired/revoked server-side — don't pretend everything is fine
           bounceToLogin();
           return;
         }
+        // STREAMED response: parse SSE, decrypt each sealed event with the SAME
+        // v2 secret as the request, render deltas live, swap in the final answer.
+        if ((res.headers.get('content-type') || '').includes('event-stream')) {
+          const el = thinking;
+          el.classList.remove('thinking');
+          el.classList.add('ai', 'streaming');
+          let acc = '';
+          let lastPaint = 0;
+          const paint = (force = false) => {
+            const now = Date.now();
+            if (!force && now - lastPaint < 120) return;
+            lastPaint = now;
+            el.innerHTML = renderSafe(acc) + '<span class="stream-caret" aria-hidden="true"></span>';
+            messages.scrollTop = messages.scrollHeight;
+          };
+          const reader = (res as any).body.getReader();
+          const dec = new TextDecoder();
+          let buf = '';
+          let finalPayload: any = null;
+          let finalEnc: any = null;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let sep: number;
+            while ((sep = buf.indexOf('\n\n')) >= 0) {
+              const ev = buf.slice(0, sep);
+              buf = buf.slice(sep + 2);
+              const dataLine = ev.split('\n').find((l: string) => l.startsWith('data:'));
+              if (!dataLine) continue;
+              let j: any;
+              try { j = JSON.parse(dataLine.slice(5).trim()); } catch { continue; }
+              // each event is sealed (and ML-DSA-65 signed) — decrypt with the request's v2 secret
+              const plain = pqcKeys && j.enc && j.sig
+                ? await decryptTextV2(j.enc, j.sig, pqcKeys, pendingV2!)
+                : JSON.stringify(j);
+              const p = JSON.parse(plain);
+              if (p.t === 'd') { acc += p.x; paint(); }
+              else if (p.t === 'final') { finalPayload = p; finalEnc = j; }
+              else if (p.t === 'err') { acc += `\n\n⚠️ ${p.m}`; paint(true); }
+            }
+          }
+          if (finalPayload && finalEnc) {
+            // final sanitized answer — full render (math + code + sources), then
+            // bind the ciphertext like the non-stream path so the localStorage
+            // snapshot survives reloads and decryptBubbles skips it (data-dec)
+            const ans = String(finalPayload.answer || acc || '');
+            const n = (finalPayload.sources || []).length;
+            const sourcesHtml = n
+              ? `<details class="sources"><summary>Джерела (${n})</summary>${(finalPayload.sources as string[]).map((s: string) => `<a href="${s}" target="_blank" rel="noopener noreferrer nofollow">${s}</a>`).join('')}</details>`
+              : '';
+            el.classList.remove('streaming');
+            el.innerHTML = (await renderAnswerMath(wrapBareLatex(ans))) + sourcesHtml;
+            void enhanceCodeBlocks(el);
+            bubbleText.set(el, ans);
+            el.dataset.enc = btoa(JSON.stringify(finalEnc.enc));
+            el.dataset.v = '2';
+            el.dataset.sig = String(finalEnc.sig || '');
+            el.dataset.dec = '1'; // already decrypted — decryptBubbles must skip it
+            el.dataset.v2ct = pendingV2!.ct;
+            el.dataset.v2sec = btoa(String.fromCharCode(...pendingV2!.secret));
+            if (finalPayload.terminated) handleTermination(el, ans);
+            if (ans) {
+              hist.push({ role: 'assistant', content: ans });
+              if (hist.length > 8) hist.splice(0, hist.length - 8);
+              addActions(el);
+            }
+            messages.scrollTop = messages.scrollHeight;
+            saveChat();
+          }
+          pendingV2 = null;
+          return;
+        }
+        // non-stream path: consume the body as HTML here (the stream branch above
+        // must not touch it — reading text would consume the SSE body)
+        let html = await res.text();
         if (!res.ok && html.includes('Cannot decrypt')) {
           // server keypair rotated since page load — refetch keys, re-encrypt, resend once
           await refreshPqcKeys();

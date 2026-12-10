@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { backendChat, getSessionToken, getApiFetcher } from '../../lib/backend';
+import { backendChat, backendChatRaw, getSessionToken, getApiFetcher } from '../../lib/backend';
 import { renderAnswer, esc } from '../../lib/render';
 import { renderMathInHtml } from '../../lib/math';
 
@@ -23,6 +23,30 @@ export const POST: APIRoute = async (Astro) => {
   const pqcRaw = String(fd.get('pqc') || '').trim();
   const encHistRaw = String(fd.get('encHistory') || '').trim();
   if (!message && !encRaw) return new Response('', { status: 204 });
+
+  // STREAMING: pass the worker's SSE through untouched — the browser decrypts
+  // each sealed event itself; E2E holds (every event sealed+signed, never plaintext here)
+  const streamRaw = String(fd.get('stream') || '').trim();
+  if (streamRaw === '1' && encRaw && pqcRaw) {
+    const raw = await backendChatRaw(token, encRaw, pqcRaw, encHistRaw || undefined, getApiFetcher(Astro));
+    if (raw.status === 401) {
+      return new Response('<div class="msg ai">Сесію закінчилася — <a href="/login">увійдіть знову</a>.</div>', {
+        status: 401,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
+    if (raw.ok && (raw.headers.get('content-type') || '').includes('event-stream')) {
+      return new Response(raw.body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Accel-Buffering': 'no',
+        },
+      });
+    }
+    // worker did not stream (mock mode, error, …) — fall through to the regular path below
+  }
 
   const res = await backendChat(token, message, [], getApiFetcher(Astro), encRaw || undefined, pqcRaw || undefined, encHistRaw || undefined);
   const data: any = res.data;

@@ -51,6 +51,28 @@ export async function backendChat(
   return { ok: res.ok, status: res.status, data };
 }
 
+/** Raw (unparsed) /chat call — used for SSE streaming passthrough. */
+export async function backendChatRaw(
+  token: string,
+  enc: string,
+  pqc: string,
+  encHistory: string | undefined,
+  fetcher?: any,
+): Promise<Response> {
+  const body: any = { enc: JSON.parse(enc), stream: true };
+  if (pqc) body.pqc = JSON.parse(pqc);
+  if (encHistory) body.encHistory = JSON.parse(encHistory);
+  return apiFetch(fetcher, '/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      'Cache-Control': 'no-store',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 /** Server public PQC keys (ML-KEM-768 KEM + ML-DSA-65 signature) for the E2E v2 handshake. */
 export async function backendPqcKeys(fetcher?: any) {
   const res = await apiFetch(fetcher, '/pqc/keys', { headers: { 'Cache-Control': 'no-store' } });

@@ -35,7 +35,7 @@ function normalizeToolCalls(tcs: any[]): LlmResult['toolCalls'] {
   }));
 }
 
-async function workersAiChat(env: any, opts: { messages: ChatMsg[]; tools?: any[]; maxTokens: number; toolChoice?: string }): Promise<LlmResult> {
+async function workersAiChat(env: any, opts: { messages: ChatMsg[]; tools?: any[]; maxTokens: number; toolChoice?: string; onDelta?: (t: string) => void }): Promise<LlmResult> {
   // Workers AI needs its own @cf/... model id — LLM_MODEL holds the API provider's model
   const res: any = await env.AI.run(env.WORKERS_AI_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
     max_tokens: opts.maxTokens,
@@ -46,8 +46,11 @@ async function workersAiChat(env: any, opts: { messages: ChatMsg[]; tools?: any[
     ...(opts.tools?.length ? { tools: opts.tools, ...(opts.toolChoice ? { tool_choice: opts.toolChoice } : {}) } : {}),
   });
   const msg = res?.choices?.[0]?.message;
+  const content = res?.response ?? msg?.content ?? '';
+  // Workers AI has no upstream streaming here — emit the whole text as one delta
+  if (typeof opts.onDelta === 'function' && content) opts.onDelta(content);
   return {
-    content: res?.response ?? msg?.content ?? '',
+    content,
     toolCalls: normalizeToolCalls(res?.tool_calls || msg?.tool_calls || []),
   };
 }
@@ -56,10 +59,11 @@ interface OpenAiCfg { baseUrl: string; apiKey?: string; model: string; label: st
 
 async function openaiCompatibleChat(
   env: any,
-  opts: { messages: ChatMsg[]; tools?: any[]; maxTokens: number; toolChoice?: string },
+  opts: { messages: ChatMsg[]; tools?: any[]; maxTokens: number; toolChoice?: string; onDelta?: (t: string) => void },
   cfg: OpenAiCfg,
 ): Promise<LlmResult> {
   if (!cfg.apiKey) throw new Error(`${cfg.label}: API key not configured`);
+  const stream = typeof opts.onDelta === 'function';
   const body = JSON.stringify({
     model: cfg.model,
     messages: opts.messages,
@@ -70,6 +74,7 @@ async function openaiCompatibleChat(
     // tool_choice:'none' forces a plain answer — small reasoning models otherwise
     // emit raw tool-call text in `content` when no tools are declared
     ...(opts.tools?.length ? { tools: opts.tools, tool_choice: opts.toolChoice || 'auto' } : {}),
+    ...(stream ? { stream: true } : {}),
   });
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` };
   // free/cheap tiers are rate-limited: retry once on 429/5xx/524
@@ -84,6 +89,34 @@ async function openaiCompatibleChat(
     const err = await res.text().catch(() => '');
     throw new Error(`${cfg.label} HTTP ${res.status}: ${err.slice(0, 300)}`);
   }
+  // STREAMING path: parse the SSE, forward text deltas, accumulate the full text
+  if (stream && res.body) {
+    let content = '';
+    const toolChunks: any[] = [];
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') continue;
+        let j: any;
+        try { j = JSON.parse(data); } catch { continue; }
+        const delta = j?.choices?.[0]?.delta;
+        const piece = typeof delta?.content === 'string' ? delta.content : normalizeContent(delta?.content);
+        if (piece) { content += piece; opts.onDelta!(piece); }
+        if (Array.isArray(delta?.tool_calls)) toolChunks.push(...delta.tool_calls);
+      }
+    }
+    return { content, toolCalls: normalizeToolCalls(mergeToolChunks(toolChunks)) };
+  }
   const data: any = await res.json();
   const msg = data?.choices?.[0]?.message || {};
   return {
@@ -92,6 +125,20 @@ async function openaiCompatibleChat(
     content: normalizeContent(msg.content),
     toolCalls: normalizeToolCalls(msg.tool_calls || []),
   };
+}
+
+/** Streamed tool_calls arrive as fragments [{index, id?|function:{name?|arguments?}}] — merge by index. */
+function mergeToolChunks(chunks: any[]): any[] {
+  const byIndex = new Map<number, any>();
+  for (const ch of chunks || []) {
+    const i = ch.index ?? 0;
+    const cur = byIndex.get(i) || { id: ch.id, function: { name: '', arguments: '' } };
+    if (ch.id) cur.id = ch.id;
+    if (ch.function?.name) cur.function.name = (cur.function.name || '') + ch.function.name;
+    if (ch.function?.arguments) cur.function.arguments = (cur.function.arguments || '') + ch.function.arguments;
+    byIndex.set(i, cur);
+  }
+  return [...byIndex.values()];
 }
 
 function normalizeContent(c: any): string {
@@ -122,7 +169,7 @@ const nvidiaCfg = (env: any): OpenAiCfg => ({
 
 export async function runChat(
   env: any,
-  opts: { messages: ChatMsg[]; tools?: any[]; maxTokens: number; toolChoice?: string },
+  opts: { messages: ChatMsg[]; tools?: any[]; maxTokens: number; toolChoice?: string; onDelta?: (t: string) => void },
 ): Promise<LlmResult> {
   const backend = String(env.LLM_BACKEND || 'workers-ai').toLowerCase();
   // Ordered list of backends to try; on any failure we move to the next one.

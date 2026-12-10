@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
+import { streamSSE } from 'hono/streaming';
 import { createHash, randomBytes } from 'node:crypto';
 import { search, buildContext, detectLang, Hit } from './rag';
 import { deriveKey, encrypt, decrypt, decryptBytes, EncBlob } from './e2e';
@@ -452,6 +453,8 @@ app.post('/chat', async (c) => {
     message = String(body.message || '');
   }
   if (!message.trim()) return c.json({ error: 'message is required' }, 400);
+  // client asks for SSE streaming (each event sealed+signed with the session key)
+  const wantStream = body.stream === true || body.stream === '1';
 
   // Conversation history (client-side, in-memory only — zero retention). Sent as a
   // second encrypted blob so plaintext history never crosses the wire either.
@@ -523,44 +526,49 @@ app.post('/chat', async (c) => {
   // sources ourselves and inject them into the context.
   const LIVE_RE = /сесі|екзамен|залік|канікул|розклад|графік|дедлайн|строк|наказ|дата|семестр|атестац|практик|вступ|переведення|відрахуван|випуск|news|коли|до якого|коли дедлайн/i;
   let liveContext = '';
-  // trigger on the current message AND recent history, so follow-ups like
-  // "а для КН СВР конкретніше?" still get a fresh live lookup
-  const liveTest = message + ' ' + history.map((h) => h.content).join(' ');
+  // trigger on the TYPED text only (current message minus any attached file block —
+  // a lab report full of «дата»/«строк» words must NOT launch a schedule lookup),
+  // plus recent history, so follow-ups like "а для КН СВР конкретніше?" still get
+  // a fresh live lookup
+  const typedText = message.replace(/\[СТУДЕНТ ДОДАВ ФАЙЛ[\s\S]*?<\/файл>\s*/g, ' ').trim();
+  const liveTest = typedText + ' ' + history.map((h) => h.content).join(' ');
   if (LIVE_RE.test(liveTest)) {
     const liveParts: string[] = [];
     try {
       // for follow-ups ("а для ПЗ?") the bare message is a bad query — prepend the
       // previous user turn so the search keeps the topic (e.g. "коли сесія … а для ПЗ")
       const prevUser = [...history].reverse().find((h) => h.role === 'user')?.content || '';
-      const qText = (prevUser + ' ' + message).slice(0, 160);
+      const qText = (prevUser + ' ' + typedText).slice(0, 160);
       const q1 = await webSearch(qText, 6);
       toolCalls.push({ name: 'web_search', args: { query: qText, forced: true }, ok: true, resultPreview: q1.slice(0, 300) });
       liveParts.push(`web_search(${qText.slice(0, 60)}…): ${q1}`);
       const q2 = await webSearch('графік навчального процесу екзаменаційна сесія канікули поточний навчальний рік', 6);
       toolCalls.push({ name: 'web_search', args: { query: 'графік навчального процесу сесія канікули', forced: true }, ok: true, resultPreview: q2.slice(0, 300) });
       liveParts.push(`web_search(графік навчального процесу): ${q2}`);
-      // always read the official schedules page directly
-      const pageRaw = await fetchPage('https://lpnu.ua/hrafiky-navchalnoho-protsesu', 16000);
-      toolCalls.push({ name: 'fetch_page', args: { url: 'https://lpnu.ua/hrafiky-navchalnoho-protsesu', forced: true }, ok: true, resultPreview: pageRaw.slice(0, 300) });
-      liveParts.push(`fetch_page(hrafiky-navchalnoho-protsesu): ${pageRaw.slice(0, 12000)}`);
-      // Follow official schedule PDFs linked from that page. Pick by link TITLE
-      // (level/form) matched against the query — not blindly the first 3 hrefs —
-      // so "для магістратури" reads grafikmag*.pdf, "заочна" reads *zao*.pdf.
-      let pageText = '';
-      try { pageText = JSON.parse(pageRaw)?.text || ''; } catch { pageText = pageRaw; }
+      // always read the official schedules page directly — ONE fetch serves both
+      // the context text and the link extraction (was two sequential fetches)
+      const SCHED_URL = 'https://lpnu.ua/hrafiky-navchalnoho-protsesu';
+      let schedHtml = '';
+      try { schedHtml = await fetch(SCHED_URL, { headers: { 'User-Agent': 'polytech-ai/1.0' } }).then((r) => r.text()); } catch { /* empty */ }
+      // links from the raw HTML first (titles carry level/form — «для магістратури»
+      // reads grafikmag*.pdf, «заочна» reads *zao*.pdf)
       let links: { url: string; title: string }[] = [];
-      try {
-        const html = await fetch('https://lpnu.ua/hrafiky-navchalnoho-protsesu').then((r) => r.text());
-        for (const m of html.matchAll(/<a[^>]+href="(https?:\/\/[^"]+?\.pdf[^"]*)"[^>]*>([^<]+)<\/a>/gi)) {
-          links.push({ url: m[1].replace(/&amp;/g, '&'), title: m[2].trim() });
-        }
-      } catch { /* fall back to hrefs from the extracted text below */ }
-      if (!links.length) {
-        links = [...new Set([...pageText.matchAll(/https?:\/\/[^)\s"']+\.pdf[^\s)"']*/gi)].map((m) => m[0].replace(/&amp;/g, '&')))]
+      for (const m of schedHtml.matchAll(/<a[^>]+href="(https?:\/\/[^"]+?\.pdf[^"]*)"[^>]*>([^<]+)<\/a>/gi)) {
+        links.push({ url: m[1].replace(/&amp;/g, '&'), title: m[2].trim() });
+      }
+      // readable text for the context block: strip tags/scripts/styles from the same HTML
+      let pageText = schedHtml
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+      if (!links.length && pageText) {
+        links = [...new Set([...pageText.matchAll(/https?:\/\/[^\s"']+\.pdf[^\s"']*/gi)].map((m) => m[0].replace(/&amp;/g, '&')))]
           .filter((u) => u.includes('lpnu.ua'))
           .map((url) => ({ url, title: titleFromUrl(url) }));
       }
-      const qLow = `${message} ${prevUser}`.toLowerCase();
+      const pageRaw = JSON.stringify({ ok: !!pageText, url: SCHED_URL, kind: 'html', text: pageText.slice(0, 16000) });
+      toolCalls.push({ name: 'fetch_page', args: { url: SCHED_URL, forced: true }, ok: true, resultPreview: pageRaw.slice(0, 300) });
+      liveParts.push(`fetch_page(hrafiky-navchalnoho-protsesu): ${pageRaw.slice(0, 12000)}`);
+      const qLow = `${typedText} ${prevUser}`.toLowerCase();
       const pick = (re: RegExp) => links.filter((l) => re.test(`${l.url} ${l.title}`.toLowerCase()));
       let chosen: typeof links = [];
       if (/магіст|магistr/.test(qLow)) chosen = pick(/mag/);
@@ -627,6 +635,60 @@ app.post('/chat', async (c) => {
     // NOT get tools — reasoning models like large-4 otherwise loop tool calls and
     // return thinking-only (empty) answers, wasting tokens.
     const maxTokens = parseInt(c.env.LLM_MAX_TOKENS || '2048', 10);
+
+    // STREAMING (SSE): every event is sealed with the SAME session key as the
+    // request envelope (and ML-DSA-65 signed on v2) — E2E holds end-to-end.
+    // Deltas are forwarded as {t:'d'}; the final event carries the sanitized
+    // full answer + sources; the client swaps its streamed preview for it.
+    if (wantStream) {
+      const encEvent = (payload: any): string => {
+        const p = JSON.stringify(payload);
+        if (isV2 && serverKeys) {
+          const enc = encrypt(key, p);
+          const sig = signCanonical(serverKeys.sigSk, canonicalEncBlob(enc.iv, enc.tag, enc.ct));
+          return JSON.stringify({ enc, sig });
+        }
+        return body.enc ? JSON.stringify({ enc: encrypt(key, p) }) : p;
+      };
+      c.header('Cache-Control', 'no-cache');
+      c.header('X-Accel-Buffering', 'no');
+      return streamSSE(c, async (stream) => {
+        let full = '';
+        // writeSSE is async: serialize through a promise chain to preserve order
+        let chain: Promise<void> = Promise.resolve();
+        const onDelta = (t: string) => {
+          full += t;
+          const data = encEvent({ t: 'd', x: t });
+          chain = chain.then(() => stream.writeSSE({ data }).catch(() => {}));
+        };
+        try {
+          let res = await runChat(c.env, { maxTokens, messages, onDelta });
+          await chain;
+          if (!res.content) {
+            // reasoning model answered with a thinking-only part — one plain retry,
+            // delivered as a single delta (no upstream streaming needed)
+            res = await runChat(c.env, {
+              maxTokens,
+              messages: [...messages, { role: 'user', content: 'Дай відповідь студенту простим текстом, на основі наявного контексту.' }],
+            });
+            full = res.content || '';
+            if (full) await stream.writeSSE({ data: encEvent({ t: 'd', x: full }) });
+          }
+          // hard allowlist filter on the FINAL text (deltas may briefly show a
+          // foreign URL; the client swaps the preview for this sanitized answer)
+          const { answer: cleanAnswer, droppedHosts, redactedSecrets } = sanitizeAnswer(full);
+          if (droppedHosts.length || redactedSecrets)
+            console.log(`sanitize: droppedHosts=${droppedHosts.join(',')} redactedSecrets=${redactedSecrets}`);
+          const cited = sources.filter((u) => cleanAnswer.includes(u));
+          const usedSources = cited.length ? cited : sources.slice(0, 1);
+          await stream.writeSSE({ data: encEvent({ t: 'final', answer: cleanAnswer, sources: usedSources, toolCalls, lang }) });
+        } catch (e) {
+          const why = String((e as any)?.message || e).slice(0, 160);
+          await stream.writeSSE({ data: encEvent({ t: 'err', m: why }) }).catch(() => {});
+        }
+      });
+    }
+
     try {
       let res = await runChat(c.env, { maxTokens, messages });
       if (!res.content) {
