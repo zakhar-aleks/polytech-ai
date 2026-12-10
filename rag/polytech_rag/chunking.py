@@ -36,6 +36,7 @@ class Chunk:
     extractor: str = "markdown"
     quality: float = 1.0
     page: int = 0
+    updated: str = ""
 
 
 def parse_frontmatter(raw: str, path: str) -> Document:
@@ -178,4 +179,5 @@ def _make_chunk(doc: Document, n: int, heading_path: str, text: str, has_table: 
         text=f"[{breadcrumb}]\n{text}",
         start_char=0,
         has_table=has_table,
+        updated=str(doc.updated or ""),
     )

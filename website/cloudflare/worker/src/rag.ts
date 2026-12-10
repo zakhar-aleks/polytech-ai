@@ -74,6 +74,18 @@ export function search(index: any, query: string, k = 6): Hit[] {
     dense = Math.max(dense, 0);
     let score = 0.55 * dense + 0.45 * ((bms.get(ch.chunk_id) || 0) / maxBm);
     if ((ch.lang || 'uk') === qlang) score += 0.08;
+    // Recency boost (checklist: «ранжування по подібності і датах»): a fresh
+    // chunk wins ties; similarity still dominates (boost ≤ 0.06 < 0.08 lang
+    // bonus). Undated chunks keep their base score — university rules don't
+    // expire, so age must never *punish* them.
+    const upd = typeof ch.updated === 'string' ? ch.updated : '';
+    const ts = upd ? Date.parse(upd) : NaN;
+    if (!Number.isNaN(ts)) {
+      const ageDays = (Date.now() - ts) / 86_400_000;
+      if (ageDays <= 30) score += 0.06;
+      else if (ageDays <= 90) score += 0.04;
+      else if (ageDays <= 365) score += 0.02;
+    }
     if (score >= 0.02) scored.push({ score, ch, matched: matchedMap.get(ch.chunk_id) || 0 });
   }
   scored.sort((a, b) => b.score - a.score);

@@ -403,14 +403,16 @@ app.post('/chat', async (c) => {
       if (Array.isArray(h)) {
         history = h
           .filter((x) => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string' && x.content.trim())
-          .slice(-8)
+          // parse up to 12: only the LAST 3 go to the LLM verbatim (below), the
+          // rest is a cheap вижимка digest + the deterministic live-lookup trigger
+          .slice(-12)
           .map((x) => ({ role: x.role, content: x.content.slice(0, 4000) }));
       }
     } catch { history = []; }
   } else if (!body.enc && Array.isArray(body.history)) {
     history = body.history
       .filter((x: any) => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string' && x.content.trim())
-      .slice(-8)
+      .slice(-12)
       .map((x: any) => ({ role: x.role, content: String(x.content).slice(0, 4000) }));
   }
 
@@ -536,14 +538,19 @@ app.post('/chat', async (c) => {
   } else {
     // condensed recap of the current dialog, delivered as its OWN system message
     // right before the conversation (small models weight context near the last
-    // user message far more than a paragraph buried in a 28KB prompt)
-    const recapMsg = history.length
+    // user message far more than a paragraph buried in a 28KB prompt).
+    // Memory budget (review decision): only the LAST 3 messages go to the LLM
+    // verbatim; everything older is compressed into this вижимка digest — the
+    // model keeps the thread without drowning in stale context.
+    const recentHistory = history.slice(-3);
+    const earlierHistory = history.slice(0, -3);
+    const recapMsg = earlierHistory.length
       ? {
           role: 'system',
           content:
-            'КОНТЕКСТ ПОТОЧНОГО ДІАЛОГУ (це продовження розмови, не нове питання): ' +
-            history.slice(-6).map((h) => `${h.role === 'user' ? 'студент запитав' : 'ти відповів'}: ${h.content.replace(/\s+/g, ' ').slice(0, 200)}`).join(' || ') +
-            '\nЗапит студента нижче треба читати саме в цьому контексті.',
+            'КОНТЕКСТ ПОТОЧНОГО ДІАЛОГУ (це продовження розмови, не нове питання). ВИЖИМКА раніших реплік (стисло): ' +
+            earlierHistory.slice(-6).map((h) => `${h.role === 'user' ? 'студент запитав' : 'ти відповів'}: ${h.content.replace(/\s+/g, ' ').slice(0, 200)}`).join(' || ') +
+            '\nОстанні репліки наведені нижче повністю — читай запит студента в цьому контексті.',
         }
       : null;
     const sys = `${prompt}\n\nКОНТЕКСТ З БАЗИ ЗНАНЬ ЛПНУ:\n\n${buildContext(hits)}` +
@@ -553,7 +560,7 @@ app.post('/chat', async (c) => {
     const messages: any[] = [
       { role: 'system', content: sys },
       ...(recapMsg ? [recapMsg] : []),
-      ...history,
+      ...recentHistory,
       { role: 'user', content: message },
     ];
     // Single-shot generation: live web data is already fetched deterministically
