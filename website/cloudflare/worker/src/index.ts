@@ -289,11 +289,11 @@ app.post('/auth/delete', async (c) => {
 // by the Mistral OCR subprocessor and is never stored or logged — only the
 // extracted text goes back, sealed+signed with the same session key.
 app.post('/ocr', async (c) => {
-  if (!(await rateLimit(c.env, 'ocr', 20, 60))) return c.json({ error: 'Too many requests' }, 429);
   setWebtoolsKV(c.env.KV as any);
   setWebtoolsEnv(c.env); // ocrDataUrl reads MISTRAL_KEY from this module state
   const token = await auth(c);
   if (!token) return c.json({ error: 'Missing session. Sign in with your @lpnu.ua account.' }, 401);
+  if (!(await rateLimit(c.env, 'ocr', 20, 60, sha256(token)))) return c.json({ error: 'Too many requests' }, 429);
 
   const body = await c.req.json().catch(() => ({}));
   let key = deriveKey(token);
@@ -420,9 +420,9 @@ app.post('/voice', async (c) => {
 });
 
 app.post('/chat', async (c) => {
-  if (!(await rateLimit(c.env, 'chat', 60, 60))) return c.json({ error: 'Too many requests' }, 429);
   const token = await auth(c);
   if (!token) return c.json({ error: 'Missing session. Sign in with your @lpnu.ua account.' }, 401);
+  if (!(await rateLimit(c.env, 'chat', 60, 60, sha256(token)))) return c.json({ error: 'Too many requests' }, 429);
 
   const body = await c.req.json().catch(() => ({}));
   let key = deriveKey(token);

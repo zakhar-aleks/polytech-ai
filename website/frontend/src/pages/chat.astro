@@ -735,7 +735,10 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
           if (finalPayload && finalEnc) {
             // final sanitized answer — full render (math + code + sources), then
             // bind the ciphertext like the non-stream path so the localStorage
-            // snapshot survives reloads and decryptBubbles skips it (data-dec)
+            // snapshot survives reloads and decryptBubbles skips it (data-dec).
+            // Wrapped separately: if ANY finalization step throws, the streamed
+            // answer stays on screen (never swap a good answer for an error).
+            try {
             const ans = String(finalPayload.answer || acc || '');
             const n = (finalPayload.sources || []).length;
             const sourcesHtml = n
@@ -759,6 +762,11 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
             }
             messages.scrollTop = messages.scrollHeight;
             saveChat();
+            } catch (fe: any) {
+              console.error('finalize failed (streamed answer kept):', fe);
+              el.classList.remove('streaming');
+              el.innerHTML = renderSafe(acc) + '<p class="attach-notice">⚠️ відповідь отримано, але фінальне форматування не вдалося — текст збережено.</p>';
+            }
           } else {
             // stream ended without a final event — keep the partial answer visible
             el.classList.remove('streaming');
@@ -811,13 +819,28 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         await decryptBubbles(messages);
         saveChat();
       } catch (e: any) {
-        if (hist[hist.length - 1]?.role === 'user' && hist[hist.length - 1]?.content === msg) hist.pop();
-        const err = document.createElement('div');
-        err.className = 'msg ai';
-        err.textContent = /^HTTP /.test(String(e?.message || ''))
-          ? `⚠️ сервер перевантажений (${e.message}) — спробуйте ще раз за хвилину.`
-          : '⚠️ не вдалося надіслати (мережа або сесія). Спробуйте ще раз.';
-        thinking.replaceWith(err);
+        console.error('chat send failed:', e);
+        const isHttp = /^HTTP /.test(String(e?.message || ''));
+        // a promoted bubble already holds streamed answer text — NEVER destroy it;
+        // the error becomes a note under it, and the user's question stays in history
+        if (thinking.dataset.promoted && (thinking.textContent || '').trim() && thinking.isConnected) {
+          thinking.classList.remove('streaming');
+          const note = document.createElement('div');
+          note.className = 'msg ai';
+          note.textContent = isHttp
+            ? `⚠️ сервер перевантажений (${e.message}) — частину відповіди збережено.`
+            : `⚠️ відповідь перервалася (${String(e?.message || 'мережа').slice(0, 80)}) — збережено те, що встигло згенеруватись.`;
+          thinking.insertAdjacentElement('afterend', note);
+          messages.scrollTop = messages.scrollHeight;
+        } else {
+          if (hist[hist.length - 1]?.role === 'user' && hist[hist.length - 1]?.content === msg) hist.pop();
+          const err = document.createElement('div');
+          err.className = 'msg ai';
+          err.textContent = isHttp
+            ? `⚠️ сервер перевантажений (${e.message}) — спробуйте ще раз за хвилину.`
+            : '⚠️ не вдалося надіслати (мережа або сесія). Спробуйте ще раз.';
+          thinking.replaceWith(err);
+        }
       } finally {
         sending = false;
         if (!thinking.dataset.promoted) thinking.remove(); // streamed answers render INTO the thinking bubble
