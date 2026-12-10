@@ -703,6 +703,20 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
           let buf = '';
           let finalPayload: any = null;
           let finalEnc: any = null;
+          const handleEvent = async (raw: string) => {
+            const dataLine = raw.split('\n').find((l: string) => l.startsWith('data:'));
+            if (!dataLine) return;
+            let j: any;
+            try { j = JSON.parse(dataLine.slice(5).trim()); } catch { return; }
+            // each event is sealed (and ML-DSA-65 signed) — decrypt with the request's v2 secret
+            const plain = pqcKeys && j.enc && j.sig
+              ? await decryptTextV2(j.enc, j.sig, pqcKeys, pendingV2!)
+              : JSON.stringify(j);
+            const p = JSON.parse(plain);
+            if (p.t === 'd') { acc += p.x; paint(); }
+            else if (p.t === 'final') { finalPayload = p; finalEnc = j; }
+            else if (p.t === 'err') { acc += `\n\n⚠️ ${p.m}`; paint(true); }
+          };
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
@@ -711,20 +725,12 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
             while ((sep = buf.indexOf('\n\n')) >= 0) {
               const ev = buf.slice(0, sep);
               buf = buf.slice(sep + 2);
-              const dataLine = ev.split('\n').find((l: string) => l.startsWith('data:'));
-              if (!dataLine) continue;
-              let j: any;
-              try { j = JSON.parse(dataLine.slice(5).trim()); } catch { continue; }
-              // each event is sealed (and ML-DSA-65 signed) — decrypt with the request's v2 secret
-              const plain = pqcKeys && j.enc && j.sig
-                ? await decryptTextV2(j.enc, j.sig, pqcKeys, pendingV2!)
-                : JSON.stringify(j);
-              const p = JSON.parse(plain);
-              if (p.t === 'd') { acc += p.x; paint(); }
-              else if (p.t === 'final') { finalPayload = p; finalEnc = j; }
-              else if (p.t === 'err') { acc += `\n\n⚠️ ${p.m}`; paint(true); }
+              await handleEvent(ev);
             }
           }
+          // EOF: the last event may sit in the buffer without a trailing blank
+          // line — never drop the final (sources!) event
+          if (buf.trim()) await handleEvent(buf);
           if (finalPayload && finalEnc) {
             // final sanitized answer — full render (math + code + sources), then
             // bind the ciphertext like the non-stream path so the localStorage
