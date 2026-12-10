@@ -9,6 +9,7 @@ import { isDanger, isExamCheat, dangerReply, cheatReply } from './danger';
 import { setWebtoolsKV, setWebtoolsEnv, webSearch, fetchPage, fetchGrafikSummary } from './webtools';
 import { runChat } from './llm';
 import { titleFromUrl } from './grafik';
+import { sanitizeAnswer } from './filter';
 import {
   KEM_ALG, loadServerKeys, publicKeysJson, kemDecapsulate, deriveKeyV2,
   canonicalEncBlob, signCanonical, unb64,
@@ -581,6 +582,14 @@ app.post('/chat', async (c) => {
       });
     }
   }
+
+  // Hard allowlist filter BEFORE sealing: prompt rules are ~95%; this is the
+  // deterministic 100% — non-LPNU/Algotester URLs are dropped, secrets redacted.
+  // Only hostnames are logged, never user content (privacy policy).
+  const { answer: cleanAnswer, droppedHosts, redactedSecrets } = sanitizeAnswer(answer);
+  answer = cleanAnswer;
+  if (droppedHosts.length || redactedSecrets)
+    console.log(`sanitize: droppedHosts=${droppedHosts.join(',')} redactedSecrets=${redactedSecrets}`);
 
   // Cite only sources the answer actually references (inline URLs); if the model
   // cited nothing, fall back to the single strongest hit's source — never dump all.
