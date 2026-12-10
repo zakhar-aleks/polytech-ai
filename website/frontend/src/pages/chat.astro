@@ -24,11 +24,21 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       </div>
 
       <div class="composer-wrap">
+      <div class="attach-chip" id="attach-chip" hidden>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        <span id="attach-chip-name" class="chip-name"></span>
+        <button type="button" id="attach-remove" class="chip-x" aria-label="Видалити файл">✕</button>
+      </div>
+      <p id="attach-notice" class="attach-notice" hidden role="status"></p>
       <button class="to-bottom" id="to-bottom" type="button" aria-label="До останнього повідомлення" title="Вниз">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
       </button>
       <form class="composer" id="chat-form" aria-label="Нове повідомлення">
         <textarea id="msg-input" name="message" placeholder="Запитання про навчання…" rows="1" autofocus aria-label="Повідомлення"></textarea>
+        <button class="attach" type="button" id="attach-btn" aria-label="Додати файл" title="Додати файл (txt, md, csv, json, код, PDF)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        </button>
+        <input type="file" id="attach-input" hidden accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yml,.yaml,.ini,.py,.js,.mjs,.ts,.tsx,.jsx,.cpp,.cc,.c,.h,.hpp,.java,.cs,.sql,.html,.css,.go,.rs,.kt,.php,.sh,.bat,.m,.pdf,application/pdf,text/*" aria-label="Файл для аналізу">
         <button class="rec" type="button" id="rec-btn" aria-label="Голосовий ввід" title="Диктуйте запитання">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/></svg>
         </button>
@@ -44,6 +54,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     import { encryptText, decryptText, encryptBytes, decryptBytes, encryptTextV2, decryptTextV2, renderSafe } from '../lib/crypto';
     import { renderAnswerMath, wrapBareLatex } from '../lib/math';
     import { enhanceCodeBlocks } from '../lib/code';
+    import { readAttachment, composeWithAttachment, attachmentMarker, Attachment } from '../lib/attach';
     import { fetchPqcKeys } from '../lib/pqc';
     import { loadPrefs, savePrefs, applyPrefs } from '../lib/prefs';
 
@@ -136,6 +147,39 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (input.value.trim()) (document.getElementById('chat-form') as HTMLFormElement).requestSubmit(); }
     });
     syncSend();
+
+    // File attachments (v1: text/code/md/csv/json + PDF text layer, client-side
+    // only — the extracted text is sealed inside the encrypted message envelope)
+    const attachBtn = document.getElementById('attach-btn') as HTMLButtonElement;
+    const attachInput = document.getElementById('attach-input') as HTMLInputElement;
+    const attachChip = document.getElementById('attach-chip') as HTMLElement;
+    const attachChipName = document.getElementById('attach-chip-name') as HTMLElement;
+    const attachRemove = document.getElementById('attach-remove') as HTMLButtonElement;
+    const attachNotice = document.getElementById('attach-notice') as HTMLElement;
+    let pendingAttachment: Attachment | null = null;
+    let attachTimer: any = null;
+    const showAttachNotice = (text: string) => {
+      attachNotice.textContent = text;
+      attachNotice.hidden = false;
+      clearTimeout(attachTimer);
+      attachTimer = setTimeout(() => { attachNotice.hidden = true; }, 5000);
+    };
+    attachBtn.addEventListener('click', () => attachInput.click());
+    attachInput.addEventListener('change', async () => {
+      const f = attachInput.files?.[0];
+      attachInput.value = ''; // allow re-picking the same file
+      if (!f) return;
+      const r = await readAttachment(f);
+      if (typeof r === 'string') { showAttachNotice(r); return; }
+      pendingAttachment = r;
+      attachChipName.textContent = r.name + (r.truncated ? ' • обрізано до 20 000 символів' : '');
+      attachChip.hidden = false;
+      input.focus();
+    });
+    attachRemove.addEventListener('click', () => {
+      pendingAttachment = null;
+      attachChip.hidden = true;
+    });
 
     // Manual send flow: htmx attaches its submit listener directly on the form at
     // init (before this script), so a capture-phase interceptor cannot reliably
@@ -520,11 +564,20 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       if (!msg || sending) return;
       sending = true;
       syncSend();
+      // Attachment v1: full file text is sealed into the message envelope; the
+      // bubble and the history keep only a short marker (the file is not re-sent
+      // on follow-ups — the вижимка/assistant answer carries what matters).
+      const att = pendingAttachment;
+      const sealedText = att ? composeWithAttachment(msg, att) : msg;
+      const bubbleText = att ? `${msg}\n${attachmentMarker(att)}` : msg;
+      const histText = att ? `${msg} (студент додав файл: ${att.name})` : msg;
+      pendingAttachment = null;
+      attachChip.hidden = true;
       // show the user's bubble immediately and clear the input (plaintext never leaves the browser)
       greet?.remove();
       const div = document.createElement('div');
       div.className = 'msg user';
-      div.textContent = msg;
+      div.textContent = bubbleText;
       messages.appendChild(div);
       messages.scrollTop = messages.scrollHeight;
       input.value = '';
@@ -533,7 +586,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       messages.appendChild(thinking);
       messages.scrollTop = messages.scrollHeight;
       messages.setAttribute('aria-busy', 'true');
-      hist.push({ role: 'user', content: msg });
+      hist.push({ role: 'user', content: histText });
       if (hist.length > 8) hist.splice(0, hist.length - 8);
       const encHistoryFor = async (): Promise<string> => {
         const h = JSON.stringify(hist.slice(-8));
@@ -544,12 +597,12 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         const fd = new FormData();
         fd.set('message', '');
         if (pqcKeys) {
-          const sealed = await encryptTextV2(msg, pqcKeys);
+          const sealed = await encryptTextV2(sealedText, pqcKeys);
           fd.set('enc', JSON.stringify(sealed.enc));
           fd.set('pqc', JSON.stringify(sealed.pqc));
           pendingV2 = { ct: sealed.pqc.ct, secret: sealed.secret };
         } else {
-          fd.set('enc', JSON.stringify(await encryptText(msg)));
+          fd.set('enc', JSON.stringify(await encryptText(sealedText)));
           pendingV2 = null;
         }
         fd.set('encHistory', await encHistoryFor());
