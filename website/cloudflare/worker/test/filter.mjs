@@ -28,8 +28,8 @@ const urls = (s) => (s.match(/https?:\/\/[^\s<>"')]+/g) || []);
 {
   const a = 'Тренуйся на [Codeforces](https://codeforces.com/problemset) або https://e-maxx.ru/algo + https://habr.com/ru/post/1/';
   const r = sanitizeAnswer(a);
-  t('codeforces md link gone', !r.answer.includes('codeforces'));
-  t('e-maxx bare url gone', !r.answer.includes('e-maxx'));
+  t('codeforces md link gone', !r.answer.includes('https://codeforces.com'));
+  t('codeforces label kept as text', r.answer.includes('Codeforces'));
   t('habr bare url gone', !r.answer.includes('habr.com'));
   t('hosts reported', r.droppedHosts.includes('codeforces.com') && r.droppedHosts.includes('e-maxx.ru'));
   t('no urls left', urls(r.answer).length === 0);
@@ -66,11 +66,13 @@ const urls = (s) => (s.match(/https?:\/\/[^\s<>"')]+/g) || []);
 
 // 6. Mixed real-world case: answer that slipped through before.
 {
-  const a = 'Розв' + "'" + 'язуйте задачі на **Algotester** та **Codeforces** ([тут](https://codeforces.com)). Документи: [наказ](https://lpnu.ua/nakaz).';
+  const a = 'Розв' + "'" + 'язуйте задачі на **Algotester** та **Codeforces** ([тут](https://codeforces.com)). Документи: [наказ](https://lpnu.ua/nakaz) і [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110).';
   const r = sanitizeAnswer(a);
   t('codeforces link construct gone', !r.answer.includes('https://codeforces.com'));
+  t('codeforces label kept', r.answer.includes('тут'));
+  t('rfc label kept as plain text', r.answer.includes('RFC 9110') && !r.answer.includes('rfc-editor'));
   t('lpnu nakaz kept', r.answer.includes('https://lpnu.ua/nakaz'));
-  t('only codeforces dropped', JSON.stringify(r.droppedHosts) === '["codeforces.com"]');
+  t('codeforces + rfc dropped', JSON.stringify(r.droppedHosts) === '["codeforces.com","www.rfc-editor.org"]');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

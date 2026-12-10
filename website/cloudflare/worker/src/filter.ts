@@ -64,12 +64,13 @@ export function sanitizeAnswer(raw: string): Sanitized {
     if (!droppedHosts.includes(h)) droppedHosts.push(h);
   };
 
-  // Markdown links [label](url): allowed host → keep; otherwise drop the whole
-  // construct (link AND label — the label usually names the forbidden site).
-  text = text.replace(/\[([^\]]*)\]\(\s*(https?:\/\/[^)\s]+)\s*\)/g, (_m, _label, url) => {
+  // Markdown links [label](url): allowed host → keep; otherwise keep the label
+  // as plain text (the sentence must still read naturally — «див. RFC 9110»)
+  // and drop only the link itself.
+  text = text.replace(/\[([^\]]*)\]\(\s*(https?:\/\/[^)\s]+)\s*\)/g, (_m, label, url) => {
     if (hostAllowed(url)) return _m;
     note(url);
-    return '';
+    return label || '';
   });
 
   // Bare URLs outside code: allowed host → keep; otherwise remove.

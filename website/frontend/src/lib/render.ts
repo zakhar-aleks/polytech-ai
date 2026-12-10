@@ -49,12 +49,22 @@ export function renderBlocks(escapedHtml: string): string {
   const lines = escapedHtml.split('\n');
   const out: string[] = [];
   let para: string[] = [];
-  let list: { tag: 'ul' | 'ol'; items: string[] } | null = null;
+  let list: { tag: 'ul' | 'ol'; items: Array<{ n?: number; text: string }> } | null = null;
   const flushPara = () => {
     if (para.length) { out.push('<p>' + para.map(mdInline).join('<br/>') + '</p>'); para = []; }
   };
   const flushList = () => {
-    if (list) { out.push(`<${list.tag}>` + list.items.map((i) => `<li>${mdInline(i)}</li>`).join('') + `</${list.tag}>`); list = null; }
+    if (list) {
+      // value="N" preserves the model's own numbering — when a numbered list is
+      // interrupted by a continuation paragraph, the next <ol> resumes at the
+      // written number instead of restarting the visual count at 1
+      out.push(
+        `<${list.tag}>` +
+        list.items.map((i) => (list!.tag === 'ol' && i.n ? `<li value="${i.n}">${mdInline(i.text)}</li>` : `<li>${mdInline(i.text)}</li>`)).join('') +
+        `</${list.tag}>`,
+      );
+      list = null;
+    }
   };
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i];
@@ -88,13 +98,13 @@ export function renderBlocks(escapedHtml: string): string {
     if ((m = ln.match(/^\s*[-*]\s+(.*)$/))) {
       flushPara();
       if (!list || list.tag !== 'ul') { flushList(); list = { tag: 'ul', items: [] }; }
-      list.items.push(m[1]);
+      list.items.push({ text: m[1] });
       continue;
     }
-    if ((m = ln.match(/^\s*\d+[.)]\s+(.*)$/))) {
+    if ((m = ln.match(/^\s*(\d+)[.)]\s+(.*)$/))) {
       flushPara();
       if (!list || list.tag !== 'ol') { flushList(); list = { tag: 'ol', items: [] }; }
-      list.items.push(m[1]);
+      list.items.push({ n: parseInt(m[1], 10), text: m[2] });
       continue;
     }
     flushList();
