@@ -223,16 +223,55 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 .msg.ai li { margin: 3px 0; }
 .msg.ai hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
 .msg.ai code { background: var(--ai-bubble); border: 1px solid var(--border); padding: 1px 5px; border-radius: var(--r-sm); font-size: 0.812rem; }
+/* Code blocks — Atom One Dark (flat surfaces, matches the navy/paper palette) */
 .msg.ai pre.code-block, .prose pre.code-block {
-  background: var(--navy); border: 1px solid var(--navy); border-radius: 10px;
-  padding: 12px 14px; margin: 0 0 8px; overflow-x: auto; white-space: pre;
+  position: relative;
+  background: #282c34;            /* atom-one-dark bg */
+  border: 1px solid #21252b;
+  border-radius: 10px;
+  padding: 0; margin: 0 0 8px;
+  white-space: pre;
 }
 .msg.ai pre.code-block:last-child, .prose pre.code-block:last-child { margin-bottom: 0; }
 .msg.ai pre.code-block code, .prose pre.code-block code {
-  background: transparent; border: 0; padding: 0; border-radius: 0;
-  color: #e8ecf5; font-size: 0.812rem; white-space: pre;
+  display: block;
+  background: transparent; border: 0; padding: 12px 14px; border-radius: 0;
+  color: #abb2bf;                 /* atom-one-dark fg */
+  font-size: 0.812rem; line-height: 1.5; white-space: pre;
+  overflow-x: auto;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
+/* header bar: language label + copy button */
+.code-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 10px 6px 14px;
+  background: #21252b; border-bottom: 1px solid #181b1f;
+  border-radius: 10px 10px 0 0;
+  white-space: normal;
+}
+.code-bar .code-lang { color: #828997; font-size: 0.688rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.code-bar .copy-btn {
+  background: transparent; color: #9da5b4; border: 1px solid #3a3f4b; border-radius: 6px;
+  padding: 3px 10px; font-size: 0.75rem; font-weight: 600; cursor: pointer;
+  font-family: 'e-Ukraine', ui-sans-serif, system-ui, sans-serif;
+}
+.code-bar .copy-btn:hover { color: #d7dae0; border-color: #5c6370; }
+.code-bar .copy-btn:focus-visible { outline: 2px solid #8fb0e8; outline-offset: 2px; }
+.code-bar .copy-btn.copied { color: #98c379; border-color: #98c379; }
+@media (prefers-reduced-motion: reduce) { .copy-btn { transition: none; } }
+/* atom-one-dark token palette (highlight.js classes) */
+.code-block .hljs-keyword, .code-block .hljs-selector-tag, .code-block .hljs-doctag, .code-block .hljs-meta { color: #c678dd; }
+.code-block .hljs-string, .code-block .hljs-regexp, .code-block .hljs-addition { color: #98c379; }
+.code-block .hljs-number, .code-block .hljs-literal { color: #d19a66; }
+.code-block .hljs-title, .code-block .hljs-title.function_, .code-block .hljs-section { color: #61afef; }
+.code-block .hljs-title.class_, .code-block .hljs-type, .code-block .hljs-built_in { color: #e5c07b; }
+.code-block .hljs-attr, .code-block .hljs-attribute, .code-block .hljs-variable, .code-block .hljs-template-variable { color: #e06c75; }
+.code-block .hljs-symbol, .code-block .hljs-bullet, .code-block .hljs-link { color: #61afef; }
+.code-block .hljs-selector-attr, .code-block .hljs-selector-pseudo { color: #d19a66; }
+.code-block .hljs-comment, .code-block .hljs-quote { color: #5c6370; font-style: italic; }
+.code-block .hljs-deletion { color: #e06c75; }
+.code-block .hljs-emphasis { font-style: italic; }
+.code-block .hljs-strong { font-weight: 700; }
 .msg.ai strong { font-weight: 700; }
 .msg.ai a { color: var(--link); }
 .msg .sources { margin-top: 10px; font-size: 0.781rem; color: var(--muted); }
