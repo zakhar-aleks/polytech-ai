@@ -125,4 +125,23 @@ export async function decryptTextV2(
   return new TextDecoder().decode(plain);
 }
 
+/** Streamed DELTA events: AES-GCM sealed with the same v2 session key but not
+ *  ML-DSA-signed (the signature is reserved for the final event — one heavy
+ *  signature per answer, not hundreds, keeps the worker inside the CPU budget).
+ *  Integrity still holds: GCM auth tags reject any tampered event, and the key
+ *  exists only for this client's ML-KEM encapsulation + session token. */
+export async function decryptTextV2Raw(
+  blob: EncBlob,
+  pending: { ct: string; secret: Uint8Array },
+): Promise<string> {
+  const key = await deriveKeyV2(getToken(), pending.secret, pb64.dec(pending.ct));
+  const ct = new Uint8Array(b64.dec(blob.ct));
+  const tag = new Uint8Array(b64.dec(blob.tag));
+  const sealed = new Uint8Array(ct.length + tag.length);
+  sealed.set(ct, 0);
+  sealed.set(tag, ct.length);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(b64.dec(blob.iv)) }, key, sealed.buffer);
+  return new TextDecoder().decode(plain);
+}
+
 export { escHtml, renderSafe } from './render';

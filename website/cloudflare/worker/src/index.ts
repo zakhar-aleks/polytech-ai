@@ -641,12 +641,20 @@ app.post('/chat', async (c) => {
     // Deltas are forwarded as {t:'d'}; the final event carries the sanitized
     // full answer + sources; the client swaps its streamed preview for it.
     if (wantStream) {
-      const encEvent = (payload: any): string => {
+      // deltas are AES-GCM sealed ONLY (the session key comes from the client's
+      // ML-KEM encapsulation — GCM auth tags make every event tamper-proof);
+      // the expensive ML-DSA-65 signature is reserved for the FINAL event, so a
+      // long answer does not burn the free-plan CPU budget on hundreds of
+      // signatures and die mid-stream
+      const encEvent = (payload: any, sign = false): string => {
         const p = JSON.stringify(payload);
         if (isV2 && serverKeys) {
           const enc = encrypt(key, p);
-          const sig = signCanonical(serverKeys.sigSk, canonicalEncBlob(enc.iv, enc.tag, enc.ct));
-          return JSON.stringify({ enc, sig });
+          if (sign) {
+            const sig = signCanonical(serverKeys.sigSk, canonicalEncBlob(enc.iv, enc.tag, enc.ct));
+            return JSON.stringify({ enc, sig });
+          }
+          return JSON.stringify({ enc });
         }
         return body.enc ? JSON.stringify({ enc: encrypt(key, p) }) : p;
       };
@@ -654,15 +662,27 @@ app.post('/chat', async (c) => {
       c.header('X-Accel-Buffering', 'no');
       return streamSSE(c, async (stream) => {
         let full = '';
-        // writeSSE is async: serialize through a promise chain to preserve order
+        // writeSSE is async: serialize through a promise chain to preserve order.
+        // Deltas are coalesced (~every 150ms / 400 chars) — token-level deltas would
+        // mean hundreds of events per answer (CPU + framing overhead)
         let chain: Promise<void> = Promise.resolve();
+        let pendingText = '';
+        let lastFlush = 0;
+        const flush = () => {
+          if (!pendingText) return;
+          const data = encEvent({ t: 'd', x: pendingText });
+          pendingText = '';
+          lastFlush = Date.now();
+          chain = chain.then(() => stream.writeSSE({ data }).catch(() => {}));
+        };
         const onDelta = (t: string) => {
           full += t;
-          const data = encEvent({ t: 'd', x: t });
-          chain = chain.then(() => stream.writeSSE({ data }).catch(() => {}));
+          pendingText += t;
+          if (Date.now() - lastFlush >= 150 || pendingText.length >= 400) flush();
         };
         try {
           let res = await runChat(c.env, { maxTokens, messages, onDelta });
+          flush();
           await chain;
           if (!res.content) {
             // reasoning model answered with a thinking-only part — one plain retry,
@@ -681,7 +701,7 @@ app.post('/chat', async (c) => {
             console.log(`sanitize: droppedHosts=${droppedHosts.join(',')} redactedSecrets=${redactedSecrets}`);
           const cited = sources.filter((u) => cleanAnswer.includes(u));
           const usedSources = cited.length ? cited : sources.slice(0, 1);
-          await stream.writeSSE({ data: encEvent({ t: 'final', answer: cleanAnswer, sources: usedSources, toolCalls, lang }) });
+          await stream.writeSSE({ data: encEvent({ t: 'final', answer: cleanAnswer, sources: usedSources, toolCalls, lang }, true) });
         } catch (e) {
           const why = String((e as any)?.message || e).slice(0, 160);
           await stream.writeSSE({ data: encEvent({ t: 'err', m: why }) }).catch(() => {});

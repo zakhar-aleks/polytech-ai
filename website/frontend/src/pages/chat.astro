@@ -51,7 +51,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
   </div>
 
   <script>
-    import { encryptText, decryptText, encryptBytes, decryptBytes, encryptTextV2, decryptTextV2, renderSafe } from '../lib/crypto';
+    import { encryptText, decryptText, encryptBytes, decryptBytes, encryptTextV2, decryptTextV2, decryptTextV2Raw, renderSafe } from '../lib/crypto';
     import { renderAnswerMath, wrapBareLatex } from '../lib/math';
     import { enhanceCodeBlocks } from '../lib/code';
     import { readAttachment, composeWithAttachment, attachmentMarker, Attachment } from '../lib/attach';
@@ -709,9 +709,9 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
             if (!dataLine) return;
             let j: any;
             try { j = JSON.parse(dataLine.slice(5).trim()); } catch { return; }
-            // each event is sealed (and ML-DSA-65 signed) — decrypt with the request's v2 secret
-            const plain = pqcKeys && j.enc && j.sig
-              ? await decryptTextV2(j.enc, j.sig, pqcKeys, pendingV2!)
+            // deltas: AES-GCM sealed only (fast); final: sealed AND ML-DSA-65 signed
+            const plain = pqcKeys && j.enc
+              ? (j.sig ? await decryptTextV2(j.enc, j.sig, pqcKeys, pendingV2!) : await decryptTextV2Raw(j.enc, pendingV2!))
               : JSON.stringify(j);
             const p = JSON.parse(plain);
             if (p.t === 'd') { acc += p.x; paint(); }
