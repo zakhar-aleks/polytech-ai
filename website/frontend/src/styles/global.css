@@ -274,6 +274,15 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 .code-block .hljs-strong { font-weight: 700; }
 .msg.ai strong { font-weight: 700; }
 .msg.ai a { color: var(--link); }
+/* Timeline / date card (```timeline): key dates of schedule answers */
+.msg .timeline { margin-top: 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 12px; overflow: hidden; }
+.msg .tl-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 8px 12px; }
+.msg .tl-item + .tl-item { border-top: 1px solid color-mix(in srgb, var(--accent) 15%, transparent); }
+.msg .tl-date { flex: none; font-weight: 700; font-size: 0.8125rem; color: var(--navy-ink); background: var(--accent); border-radius: 7px; padding: 3px 9px; letter-spacing: .01em; }
+@media (prefers-color-scheme: dark) { .msg .tl-date { background: color-mix(in srgb, var(--accent) 62%, #ffffff 14%); color: #fff; } }
+.msg .tl-title { font-weight: 600; font-size: 0.875rem; }
+.msg .tl-note { color: var(--muted); font-size: 0.781rem; }
+
 /* Collapsible section (```collapse Заголовок) for long secondary content */
 .msg .collapse { margin-top: 10px; border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); border-radius: 10px; padding: 7px 12px; background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .msg .collapse summary { cursor: pointer; font-weight: 600; font-size: 0.844rem; color: var(--ink); user-select: none; }
@@ -620,6 +629,9 @@ body.doc-open { overflow: hidden; }
   table { border-collapse: collapse; }
   th, td { border: 1px solid #999 !important; padding: 3pt 6pt; }
   .collapse { border-color: #bbb !important; background: #fff !important; }
+  .timeline { border-color: #999 !important; }
+  .tl-item + .tl-item { border-top-color: #ccc !important; }
+  .tl-date { background: #eee !important; color: #111 !important; }
   .collapse summary { color: #111 !important; }
   .katex { color: #111 !important; }
   /* paper has no hover: print source URLs next to their links */

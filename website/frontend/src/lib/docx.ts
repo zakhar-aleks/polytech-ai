@@ -106,6 +106,16 @@ function markdownToDocumentXml(md: string): string {
       const buf: string[] = [];
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
+      const tm = ln.trim().match(/^```\s*timeline\b/i);
+      if (tm) {
+        // timeline card → one bold-date paragraph per row
+        for (const l of buf) {
+          const c = l.split('|').map((x) => x.trim());
+          if (!c.length || !c[0]) continue;
+          out.push(para([{ text: c[0], b: true }, { text: ` — ${c[1] || ''}${c[2] ? ` (${c[2]})` : ''}` }]));
+        }
+        continue;
+      }
       if (cm) {
         if (cm[1].trim()) out.push(para([{ text: cm[1].trim(), b: true }]));
         out.push(markdownToDocumentXml(buf.join('\n'))); // recursive: collapse content is plain blocks

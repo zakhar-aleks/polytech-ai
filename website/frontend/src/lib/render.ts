@@ -77,10 +77,27 @@ export function renderBlocks(escapedHtml: string): string {
       // block-rendered; nested fences are not supported (the scan stops at the
       // first closing fence line), which the prompt discourages anyway.
       const cm = ln.trim().match(/^```\s*collapse\b[\s:—-]*(.*)$/i);
+      // ```timeline — key dates of a schedule answer, one per line:
+      // "період | назва | кому/примітка" → compact date card
+      const tm = ln.trim().match(/^```\s*timeline\b/i);
       const buf: string[] = [];
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
-      if (cm) {
+      if (tm) {
+        const items = buf
+          .map((l) => l.split('|').map((c) => c.trim()))
+          .filter((c) => c.length && c[0]);
+        out.push(
+          `<div class="timeline">` +
+          items.map((c) => (
+            `<div class="tl-item"><span class="tl-date">${mdInline(c[0])}</span>` +
+            `<span class="tl-title">${mdInline(c[1] || '')}</span>` +
+            (c[2] ? `<span class="tl-note">${mdInline(c[2])}</span>` : '') +
+            `</div>`
+          )).join('') +
+          `</div>`,
+        );
+      } else if (cm) {
         const title = mdInline(cm[1].trim()) || 'Додатково';
         out.push(`<details class="collapse"><summary>${title}</summary><div class="collapse-body">${renderBlocks(buf.join('\n'))}</div></details>`);
       } else {
