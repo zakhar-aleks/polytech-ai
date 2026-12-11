@@ -345,19 +345,15 @@ html[data-motion="reduced"] .tdots i { animation: none !important; opacity: 1; t
 body.dropping .composer { outline: 2px dashed var(--accent); outline-offset: 3px; }
 body.dropping #messages { opacity: .55; }
 
-/* Pending-attachment chip above the composer */
-.files-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 4px 6px; }
-.attach-chip {
-  display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%;
-  margin: 0 4px 6px; padding: 6px 10px;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-  border-radius: 12px; font-size: 0.781rem; color: var(--ink);
-}
-.attach-chip .chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
-.attach-chip .chip-x { flex: none; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 0.75rem; padding: 2px 4px; }
-.attach-chip .chip-x:hover { color: var(--err-ink); }
-.attach-chip .chip-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+/* Silent context-pin line under the composer: shows which files are in the
+   conversation context, one quiet text item per file, ✕ to remove. */
+.files-row { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 6px 6px; font-size: 0.781rem; color: var(--muted); }
+.file-pin { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-pin .pin-name { overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
+.file-pin.pending { opacity: .7; }
+.file-pin .chip-x { flex: none; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 0.75rem; padding: 1px 3px; }
+.file-pin .chip-x:hover { color: var(--err-ink); }
+.file-pin .chip-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
 .attach-notice { margin: 0 4px 6px; font-size: 0.781rem; color: var(--err-ink); }
 
 /* Streaming answer: live caret while deltas arrive */
