@@ -66,7 +66,7 @@ name = "polytech-ai-api"
 # BEFORE the official launch set EXPOSE_DEVCODE="false" — then the OTP is email-only, never in a response.
 # LLM: Mistral La Plateforme (EU, GDPR-native, no training on API data) via MISTRAL_API_KEY secret.
 # Fallback chain on failure: NVIDIA Build (NVIDIA_API_KEY secret) -> Workers AI (AI binding).
-vars = { ALLOWED_DOMAINS = "lpnu.ua", E2E_ENFORCE = "true", E2E_PQC_ENFORCE = "true", EXPOSE_DEVCODE = "true", RAG_TOP_K = "6", LLM_BACKEND = "mistral", LLM_BASE_URL = "https://api.mistral.ai/v1", LLM_MODEL = "mistral-small-latest", LLM_MAX_TOKENS = "2048", LLM_TOOL_ITERATIONS = "3", VOXTRAL_MODEL = "voxtral-small-transcribe-3-0", VOXTRAL_LANG = "uk", TTS_MODEL = "voxtral-mini-tts-3-0", TTS_VOICE = "voice_3140" }
+vars = { ALLOWED_DOMAINS = "lpnu.ua", E2E_ENFORCE = "true", E2E_PQC_ENFORCE = "true", EXPOSE_DEVCODE = "true", RAG_TOP_K = "6", LLM_BACKEND = "mistral", LLM_BASE_URL = "https://api.mistral.ai/v1", LLM_MODEL = "mistral-small-latest", LLM_MAX_TOKENS = "3072", LLM_TOOL_ITERATIONS = "3", VOXTRAL_MODEL = "voxtral-small-transcribe-3-0", VOXTRAL_LANG = "uk", TTS_MODEL = "voxtral-mini-tts-3-0", TTS_VOICE = "voice_3140" }
 # Workers AI binding for prod as well — it is the automatic fallback when the
 # NVIDIA key is missing/invalid (llama-3.3-70b-instruct-fp8-fast, no key needed)
 [env.prod.ai]
