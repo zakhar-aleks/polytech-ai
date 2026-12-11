@@ -103,12 +103,16 @@ function looksLikeText(s: string): boolean {
 }
 
 async function extractPdfText(f: File): Promise<string | string> {
+  let task: any = null;
   try {
     const pdfjs: any = await import('pdfjs-dist');
     const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
     pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
     const data = new Uint8Array(await f.arrayBuffer());
-    const doc = await pdfjs.getDocument({ data }).promise;
+    // pdfjs-dist v6: PDFDocumentProxy has NO .destroy() — teardown lives on
+    // the loading task, and it must never discard already-extracted text.
+    task = pdfjs.getDocument({ data });
+    const doc = await task.promise;
     const parts: string[] = [];
     for (let p = 1; p <= doc.numPages; p++) {
       const page = await doc.getPage(p);
@@ -117,9 +121,11 @@ async function extractPdfText(f: File): Promise<string | string> {
       parts.push(`— сторінка ${p} —\n${line}`);
       if (parts.join('\n').length > MAX_TEXT_CHARS) break; // stop early — we cap anyway
     }
-    await doc.destroy();
-    return parts.join('\n');
+    const text = parts.join('\n');
+    try { await task?.destroy?.(); } catch { /* worker already gone */ }
+    return text;
   } catch (e: any) {
+    try { await task?.destroy?.(); } catch { /* ignore */ }
     return `Не вдалося прочитати PDF: ${String(e?.message || e).slice(0, 120)}`;
   }
 }
