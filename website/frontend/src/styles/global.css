@@ -624,18 +624,6 @@ html[data-contrast="high"][data-palette="darkhc"] {
 
 
 /* ===== Document view: long answers open in a clean reading layout ===== */
-.doc-overlay { position: fixed; inset: 0; z-index: 60; overflow-y: auto; background: var(--paper); padding: 14px 16px 70px; }
-.doc-overlay[hidden] { display: none; }
-.doc-toolbar { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 10px; width: min(74ch, 100%); margin: 0 auto 20px; padding: 10px 0; background: var(--paper); border-bottom: 1px solid var(--border); }
-.doc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.doc-close { border: 1px solid var(--border); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 0.95rem; line-height: 1; }
-.doc-close:hover { border-color: var(--accent); }
-.doc-view { width: min(72ch, 100%); margin: 0 auto; font-size: 1.0125rem; line-height: 1.75; color: var(--ink); }
-.doc-view h3, .doc-view h4, .doc-view h5, .doc-view h6 { margin: 1.4em 0 .5em; }
-.doc-view p { margin: 0 0 1em; }
-.doc-view .code-block { overflow-x: auto; }
-.doc-view .collapse { margin: 14px 0; }
-body.doc-open { overflow: hidden; }
 
 /* ===== Print: students print конспекти/звіти and Save-as-PDF =====
    The dark theme is ink-hostile (browsers drop backgrounds by default → pale
@@ -644,10 +632,7 @@ body.doc-open { overflow: hidden; }
 @media print {
   header.site, footer.site, .skip-link, .composer-wrap, .to-bottom,
   .msg-actions, .attach-notice, .attach-chip, .greet .chips, .stream-caret,
-  .typing-visual, .doc-toolbar, .app-tip { display: none !important; }
-  /* printing from the document view: only the document, not the chat behind it */
-  body.doc-open .chat-shell { display: none !important; }
-  body.doc-open .doc-overlay { position: static !important; overflow: visible !important; padding: 0 !important; background: transparent !important; }
+  .typing-visual, .app-tip { display: none !important; }
   html, body { background: #fff !important; color: #111 !important; font-size: 11.5pt; }
   .chat-shell, .chat-inner, #messages { width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
   #messages { overflow: visible !important; height: auto !important; }
