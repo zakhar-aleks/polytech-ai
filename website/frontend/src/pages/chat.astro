@@ -54,6 +54,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     import { encryptText, decryptText, encryptBytes, decryptBytes, encryptTextV2, decryptTextV2, decryptTextV2Raw, renderSafe } from '../lib/crypto';
     import { renderAnswerMath, wrapBareLatex } from '../lib/math';
     import { enhanceCodeBlocks } from '../lib/code';
+    import { enhanceMermaid } from '../lib/mermaid';
     import { readAttachment, composeWithAttachment, attachmentMarker, Attachment } from '../lib/attach';
     import { markdownToDocx } from '../lib/docx';
     import { fetchPqcKeys } from '../lib/pqc';
@@ -679,7 +680,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
               ? `<details class="sources"><summary>Джерела (${n})</summary>${(payload.sources as string[]).map((s) => `<a href="${s}" target="_blank" rel="noopener noreferrer nofollow">${s}</a>`).join('')}</details>`
               : '';
             el.innerHTML = (await renderAnswerMath(wrapBareLatex(ans))) + sourcesHtml;
-            void enhanceCodeBlocks(el);
+            void enhanceMermaid(el); void enhanceCodeBlocks(el);
           } else {
             el.textContent = ans;
           }
@@ -699,7 +700,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
               const v2sec2 = el.dataset.v2sec ? Uint8Array.from(atob(el.dataset.v2sec), (c) => c.charCodeAt(0)) : new Uint8Array();
               const payload2 = JSON.parse(await decryptTextV2(blob2, encSig, pqcKeys, { ct: v2ct2, secret: v2sec2 }));
               el.innerHTML = await renderAnswerMath(wrapBareLatex(payload2.answer || ''));
-              void enhanceCodeBlocks(el);
+              void enhanceMermaid(el); void enhanceCodeBlocks(el);
               bubbleText.set(el, String(payload2.answer || ''));
               addActions(el);
               continue;
@@ -826,7 +827,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
               : '';
             el.classList.remove('streaming');
             el.innerHTML = (await renderAnswerMath(wrapBareLatex(ans))) + sourcesHtml;
-            void enhanceCodeBlocks(el);
+            void enhanceMermaid(el); void enhanceCodeBlocks(el);
             bubbleText.set(el, ans);
             el.dataset.enc = btoa(JSON.stringify(finalEnc.enc));
             el.dataset.v = '2';

@@ -58,6 +58,7 @@ export async function enhanceCodeBlocks(root: HTMLElement | ParentNode): Promise
   for (const pre of Array.from(pres)) {
     pre.dataset.enhanced = '1';
     const code = pre.querySelector('code');
+    if (code && code.classList.contains('lang-mermaid')) continue; // mermaid.ts renders those
     const lang = code?.className?.match(/lang-([\w#+-]+)/)?.[1] || '';
 
     // header: language label + copy button
