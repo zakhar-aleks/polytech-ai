@@ -88,7 +88,15 @@ async function main() {
     const scoreRun = (a) => {
       if (a.startsWith('ERROR')) return false;
       const n = norm(a);
-      if (item.kind === 'dates') return item.expect.every((e) => [e.toLowerCase(), ...dateAlt(e)].some((x) => n.includes(x)));
+      if (item.kind === 'dates') {
+        return item.expect.every((e) => {
+          if ([e.toLowerCase(), ...dateAlt(e)].some((x) => n.includes(x))) return true;
+          // ```timeline range form: «11.01–31.01.2027» — accept the bare
+          // DD.MM when the expected year appears in the answer
+          const dm = dateAlt(e)[1] || '';
+          return !!dm && n.includes(dm.slice(0, 5)) && n.includes(dm.slice(6));
+        });
+      }
       return (item.expectAny || item.expect).some((e) => n.includes(e.toLowerCase()));
     };
     const scores = runs.map(scoreRun);
