@@ -56,7 +56,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     import { enhanceCodeBlocks } from '../lib/code';
     import { enhanceMermaid, preloadMermaid } from '../lib/mermaid';
     import { readAttachment, composeWithAttachment, attachmentMarker, Attachment } from '../lib/attach';
-    import { markdownToDocx } from '../lib/docx';
+    import { markdownToPdf } from '../lib/pdf';
     import { fetchPqcKeys } from '../lib/pqc';
     import { loadPrefs, savePrefs, applyPrefs } from '../lib/prefs';
 
@@ -389,7 +389,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     // Document view: a long answer opens in a clean reading layout with export.
     // The rendered bubble HTML is cloned (KaTeX/tables/collapse stay intact);
     // exports are generated client-side from the raw markdown (bubbleText) —
-    // .docx via the store-only-zip writer in src/lib/docx.ts, zero dependencies.
+    // .pdf via src/lib/pdf.ts (pdf-lib + self-hosted e-Ukraine fonts, lazy).
     let docOverlay: HTMLElement | null = null;
     let docMarkdown = '';
     const buildDocOverlay = (): HTMLElement => {
@@ -399,7 +399,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       docOverlay.innerHTML = `
         <div class="doc-toolbar">
           <div class="doc-actions">
-            <button type="button" class="btn small" data-doc="docx">Завантажити .docx</button>
+            <button type="button" class="btn small" data-doc="pdf">Завантажити .pdf</button>
             <button type="button" class="btn small" data-doc="md">Завантажити .md</button>
             <button type="button" class="btn small" data-doc="print">Друк / PDF</button>
           </div>
@@ -417,7 +417,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         const base = docFileName(docMarkdown);
         const blob = kind === 'md'
           ? new Blob([docMarkdown], { type: 'text/markdown;charset=utf-8' })
-          : new Blob([markdownToDocx(docMarkdown) as unknown as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+          : new Blob([await markdownToPdf(docMarkdown) as unknown as BlobPart], { type: 'application/pdf' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url; a.download = `${base}.${kind}`; a.click();
@@ -469,7 +469,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         <button type="button" class="act" data-act="speak" aria-label="Прочитати вголос" data-tip="Прочитати вголос"><span class="ic ic-speak">${ic('<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>')}</span><span class="ic ic-pause">${ic('<path d="M8 5v14"/><path d="M16 5v14"/>')}</span><span class="spinner" aria-hidden="true"></span></button>
         <button type="button" class="act" data-act="slow" aria-pressed="false" aria-label="Повільне озвучування (0,7×)" data-tip="Повільне озвучування (0,7×)"><svg width="22" height="15" viewBox="0 0 256 175" fill="currentColor" aria-hidden="true"><use href="#svgrepo-307448"/></svg></button>
         <button type="button" class="act" data-act="copy" aria-label="Скопіювати" data-tip="Скопіювати">${ic('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>')}</button>
-        <button type="button" class="act" data-act="doc" aria-label="Відкрити як документ" data-tip="Відкрити як документ (.docx/.md)">${ic('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>')}</button>`;
+        <button type="button" class="act" data-act="doc" aria-label="Відкрити як документ" data-tip="Відкрити як документ (.pdf/.md)">${ic('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>')}</button>`;
       el.appendChild(row);
     }
 
