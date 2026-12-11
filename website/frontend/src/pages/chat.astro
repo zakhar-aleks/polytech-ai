@@ -148,6 +148,24 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     });
     syncSend();
 
+    // Printing: content of closed <details> never reaches the page — open every
+    // collapsible for the print job and restore the previous state afterwards.
+    {
+      const printState: boolean[] = [];
+      window.addEventListener('beforeprint', () => {
+        printState.length = 0;
+        document.querySelectorAll('#messages details').forEach((d) => {
+          printState.push((d as HTMLDetailsElement).open);
+          (d as HTMLDetailsElement).open = true;
+        });
+      });
+      window.addEventListener('afterprint', () => {
+        document.querySelectorAll('#messages details').forEach((d, idx) => {
+          if (idx < printState.length) (d as HTMLDetailsElement).open = printState[idx];
+        });
+      });
+    }
+
     // File attachments: text/code/md/csv/json read as UTF-8; PDF text layer via
     // pdf.js (lazy); images & scanned PDFs via the sealed /ocr endpoint; .docx
     // via mammoth. All inside the encrypted envelope — zero retention.

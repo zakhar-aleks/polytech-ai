@@ -72,11 +72,21 @@ export function renderBlocks(escapedHtml: string): string {
     // fenced code block ```lang ... ``` (input is already escaped, so buf is safe)
     if (/^\s*```/.test(ln)) {
       flushPara(); flushList();
-      const lang = esc(ln.trim().slice(3).trim().replace(/[^a-zA-Z0-9+-]/g, ''));
+      // ```collapse Заголовок ... ``` → collapsible <details> for long secondary
+      // content (literature lists, extended examples). Content is recursively
+      // block-rendered; nested fences are not supported (the scan stops at the
+      // first closing fence line), which the prompt discourages anyway.
+      const cm = ln.trim().match(/^```\s*collapse\b[\s:—-]*(.*)$/i);
       const buf: string[] = [];
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
-      out.push(`<pre class="code-block"><code${lang ? ` class="lang-${lang}"` : ''}>${buf.join('\n')}</code></pre>`);
+      if (cm) {
+        const title = mdInline(cm[1].trim()) || 'Додатково';
+        out.push(`<details class="collapse"><summary>${title}</summary><div class="collapse-body">${renderBlocks(buf.join('\n'))}</div></details>`);
+      } else {
+        const lang = esc(ln.trim().slice(3).trim().replace(/[^a-zA-Z0-9+-]/g, ''));
+        out.push(`<pre class="code-block"><code${lang ? ` class="lang-${lang}"` : ''}>${buf.join('\n')}</code></pre>`);
+      }
       continue;
     }
     if (/^\s*(?:---|\*\*\*|___)\s*$/.test(ln)) { flushPara(); flushList(); out.push('<hr/>'); continue; }

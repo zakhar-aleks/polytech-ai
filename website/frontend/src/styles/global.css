@@ -274,6 +274,12 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 .code-block .hljs-strong { font-weight: 700; }
 .msg.ai strong { font-weight: 700; }
 .msg.ai a { color: var(--link); }
+/* Collapsible section (```collapse Заголовок) for long secondary content */
+.msg .collapse { margin-top: 10px; border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); border-radius: 10px; padding: 7px 12px; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.msg .collapse summary { cursor: pointer; font-weight: 600; font-size: 0.844rem; color: var(--ink); user-select: none; }
+.msg .collapse summary:hover { color: var(--accent); }
+.msg .collapse-body { margin-top: 8px; }
+.msg .collapse-body > :last-child { margin-bottom: 0; }
 .msg .sources { margin-top: 10px; font-size: 0.781rem; color: var(--muted); }
 .msg .sources summary { cursor: pointer; font-weight: 600; }
 .msg .sources a { display: block; word-break: break-all; margin-top: 3px; }
@@ -572,4 +578,34 @@ html[data-contrast="high"][data-palette="darkhc"] {
   --link: #ffd60a; --on-accent: #000;
   --ok-bg: #000; --ok-ink: #4ade80; --ok-border: #22c55e;
   --err-bg: #000; --err-ink: #f87171; --err-border: #ef4444;
+}
+
+
+/* ===== Print: students print конспекти/звіти and Save-as-PDF =====
+   The dark theme is ink-hostile (browsers drop backgrounds by default → pale
+   text on white paper), and the chrome (nav, composer, buttons) is noise.
+   Force a light, paper-friendly layout; content only. */
+@media print {
+  header.site, footer.site, .skip-link, .composer-wrap, .to-bottom,
+  .msg-actions, .attach-notice, .attach-chip, .greet .chips, .stream-caret,
+  .typing-visual { display: none !important; }
+  html, body { background: #fff !important; color: #111 !important; font-size: 11.5pt; }
+  .chat-shell, .chat-inner, #messages { width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
+  #messages { overflow: visible !important; height: auto !important; }
+  .msg { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 0 10pt !important; max-width: 100% !important; }
+  .msg.user { color: #333 !important; }
+  .msg.ai { color: #111 !important; }
+  .msg a { color: #0645ad !important; }
+  .msg h3, .msg h4, .msg h5, .msg h6 { break-after: avoid; }
+  .code-block, pre { white-space: pre-wrap !important; word-break: break-word; background: #f4f4f4 !important; color: #111 !important; border: 1px solid #ddd; }
+  .code-block { break-inside: avoid; }
+  .table-wrap { overflow: visible !important; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #999 !important; padding: 3pt 6pt; }
+  .collapse { border-color: #bbb !important; background: #fff !important; }
+  .collapse summary { color: #111 !important; }
+  .katex { color: #111 !important; }
+  /* paper has no hover: print source URLs next to their links */
+  .sources a::after { content: " (" attr(href) ")"; font-size: 9pt; color: #555; }
+  .greet .rule { display: none; }
 }

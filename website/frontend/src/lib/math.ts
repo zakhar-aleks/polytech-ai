@@ -46,6 +46,8 @@ export async function renderMathInHtml(html: string): Promise<string> {
   const maskedHtml = html.replace(/<pre[\s\S]*?<\/pre>/gi, mask).replace(/<code[\s\S]*?<\/code>/gi, mask);
   if (!/\$\$?[^$]+\$\$?/.test(maskedHtml)) return html;
   const katex = await import('katex');
+  // mhchem adds \ce (chemical equations) — ~5KB, loads only with math
+  await import('katex/contrib/mhchem');
   // multi-line math inside a paragraph arrives with <br/> tags — strip all tags
   // inside the math capture, otherwise KaTeX throws on '<' and leaks its error text
   // strip tags AND decode the entities esc() produced (&amp; &lt; &gt; &#x27; …) —
@@ -81,6 +83,8 @@ export async function renderAnswerMath(raw: string): Promise<string> {
   const { masked, store } = maskCodeSpans(e);
   if (!/\$\$?[^$]+\$\$?/.test(masked) && !/\\[a-zA-Z]+/.test(masked)) return renderBlocks(unmaskCodeSpans(masked, store));
   const katex = await import('katex');
+  // mhchem adds \ce (chemical equations) — ~5KB, loads only with math
+  await import('katex/contrib/mhchem');
   const decode = (t: string) =>
     t.replace(/\n/g, ' ')
      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
