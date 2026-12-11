@@ -293,6 +293,25 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 /* Mermaid diagrams (```mermaid) — lazy-rendered SVG, falls back to code block */
 .mermaid-block { margin: 12px 0; padding: 14px 10px; border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--panel) 60%, transparent); overflow-x: auto; text-align: center; }
 .mermaid-block svg { max-width: 100%; height: auto; }
+/* Diagram colors carry meaning, like syntax highlighting — every color maps
+   to a role in the diagram, not to the app's palette:
+   - rect.basic            → process/statement  (blue, via themeVariables)
+   - polygon.label-container → decision points   (amber — a diamond IS a decision)
+   - stadium (g.label-container > path — mermaid 12 renders it as a rough.js
+     path, not a rect) → start/end terminals (green — flowchart convention)
+   - circle.basic          → emphasis/cycle nodes (green)
+   - :::good / :::bad classDefs (prompt-taught, model-assigned) → outcome
+     semantics: success green / failure red — inline !important on the shape,
+     so it always wins over these stylesheet rules
+   !important beats the SVG's internal id-scoped styles. */
+.mermaid-block polygon.label-container { fill: #5c4718 !important; stroke: #d8a94e !important; }
+.mermaid-block circle.basic { fill: #1c4a37 !important; stroke: #5fbf95 !important; }
+.mermaid-block g.label-container > path { fill: #1c4a37 !important; stroke: #5fbf95 !important; }
+@media (prefers-color-scheme: light) {
+  .mermaid-block polygon.label-container { fill: #fbe9c4 !important; stroke: #8a5a00 !important; }
+  .mermaid-block circle.basic { fill: #d5f0e2 !important; stroke: #1a6b4a !important; }
+  .mermaid-block g.label-container > path { fill: #d5f0e2 !important; stroke: #1a6b4a !important; }
+}
 html[data-simplify="on"] .mermaid-block { display: none; } /* simplify mode: text only */
 
 /* Timeline / date card (```timeline): key dates of schedule answers */
