@@ -20,10 +20,3 @@ the Law of Ukraine "On Personal Data Protection" № 2297-VI).
 https://github.com/Social-Synergy/inclusion-UKR (Web-PS/inclusion.ukr.woff2).
 Free for non-commercial use — used here for the opt-in "Aa" accessibility
 toggle in the header.
-
-# DejaVu Sans Mono — code font for PDF export
-
-`DejaVuSansMono.ttf` — DejaVu fonts (dejavu-fonts.github.io), version 2.37.
-Free license (Bitstream Vera license + public domain contributions), full
-Cyrillic (incl. Ukrainian і, ї, є, ґ) coverage. Self-hosted; loaded ONLY when the user exports a
-document view as .pdf (code blocks keep monospace there). Not used by the UI.
