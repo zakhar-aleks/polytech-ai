@@ -134,6 +134,16 @@ export function composeWithAttachment(userText: string, att: Attachment): string
   );
 }
 
+/** Pinned variant: same sealed envelope, but marked as conversation-scoped so
+ *  the model knows the file applies to the whole conversation, not one turn. */
+export function composePinnedAttachment(att: Attachment): string {
+  const note = att.truncated ? ` (обрізано до перших ${MAX_TEXT_CHARS} символів)` : '';
+  return (
+    `\n\n[СТУДЕНТ ДОДАВ ФАЙЛ «${att.name}» — ЗАКРІПЛЕНИЙ ЗА РОЗМОВОЮ${note}. Зміст файлу нижче. Цей файл стосується ВСІЄЇ цієї розмови — використовуй його як контекст і в наступних запитах, поки студент не змінить тему.]\n` +
+    `<файл ${att.name}>\n${att.text}\n</файл>`
+  );
+}
+
 /** Short marker for the visible bubble and the conversation history (not the full text). */
 export function attachmentMarker(att: Attachment): string {
   return `📎 ${att.name}`;

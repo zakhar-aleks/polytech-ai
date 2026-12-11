@@ -24,11 +24,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       </div>
 
       <div class="composer-wrap">
-      <div class="attach-chip" id="attach-chip" hidden>
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-        <span id="attach-chip-name" class="chip-name"></span>
-        <button type="button" id="attach-remove" class="chip-x" aria-label="Видалити файл">✕</button>
-      </div>
+      <div class="files-row" id="files-row" hidden></div>
       <p id="attach-notice" class="attach-notice" hidden role="status"></p>
       <button class="to-bottom" id="to-bottom" type="button" aria-label="До останнього повідомлення" title="Вниз">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
@@ -54,7 +50,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     import { encryptText, decryptText, encryptBytes, decryptBytes, encryptTextV2, decryptTextV2, decryptTextV2Raw, renderSafe } from '../lib/crypto';
     import { renderAnswerMath, wrapBareLatex } from '../lib/math';
     import { enhanceCodeBlocks } from '../lib/code';
-    import { readAttachment, composeWithAttachment, attachmentMarker, Attachment } from '../lib/attach';
+    import { readAttachment, composePinnedAttachment, attachmentMarker, Attachment } from '../lib/attach';
     import { fetchPqcKeys } from '../lib/pqc';
     import { loadPrefs, savePrefs, applyPrefs } from '../lib/prefs';
 
@@ -153,12 +149,35 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     // via mammoth. All inside the encrypted envelope — zero retention.
     const attachBtn = document.getElementById('attach-btn') as HTMLButtonElement;
     const attachInput = document.getElementById('attach-input') as HTMLInputElement;
-    const attachChip = document.getElementById('attach-chip') as HTMLElement;
-    const attachChipName = document.getElementById('attach-chip-name') as HTMLElement;
-    const attachRemove = document.getElementById('attach-remove') as HTMLButtonElement;
+    const filesRow = document.getElementById('files-row') as HTMLElement;
     const attachNotice = document.getElementById('attach-notice') as HTMLElement;
-    let pendingAttachment: Attachment | null = null;
+    // Conversation-pinned attachments: files stay attached to the WHOLE
+    // conversation (client-side only) and are re-sealed into every request, so
+    // follow-ups stay grounded in the document. Budget: 2 files / 30 000 chars.
+    let pinnedFiles: Attachment[] = [];
+    const FILES_MAX = 2;
+    const FILES_BUDGET = 30000;
+    const pinnedChars = () => pinnedFiles.reduce((n, f) => n + f.text.length, 0);
     let attachTimer: any = null;
+    const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+    // rebuild the pinned-files chip row; one chip per file, ✕ unpins it
+    const renderFilesRow = () => {
+      if (!pinnedFiles.length) { filesRow.innerHTML = ''; filesRow.hidden = true; return; }
+      filesRow.hidden = false;
+      filesRow.innerHTML = pinnedFiles.map((f, i) => (
+        `<div class="attach-chip" title="Закріплений за розмовою — надсилається з кожним запитом">` +
+        `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>` +
+        `<span class="chip-name">${esc(f.name)}${f.truncated ? ' • обрізано' : ''}</span>` +
+        `<button type="button" class="chip-x" data-unpin="${i}" aria-label="Відкріпити ${esc(f.name)}">✕</button>` +
+        `</div>`
+      )).join('');
+    };
+    filesRow.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('[data-unpin]') as HTMLElement | null;
+      if (!btn) return;
+      pinnedFiles = pinnedFiles.filter((_, i) => i !== Number(btn.dataset.unpin));
+      renderFilesRow();
+    });
     const showAttachNotice = (text: string) => {
       attachNotice.textContent = text;
       attachNotice.hidden = false;
@@ -204,16 +223,19 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
 
     // shared handler for picker + drag&drop
     const handleFile = async (f: File) => {
-      attachChip.hidden = false;
-      attachChipName.textContent = `${f.name} • обробляю…`;
+      if (pinnedFiles.length >= FILES_MAX) { showAttachNotice(`Максимум ${FILES_MAX} файли в одній розмові — відкріпи один, щоб додати інший.`); return; }
+      showAttachNotice(`Обробляю «${f.name}»…`);
       try {
         const r = await readAttachment(f, ocrTransport);
-        if (typeof r === 'string') { attachChip.hidden = true; showAttachNotice(r); return; }
-        pendingAttachment = r;
-        attachChipName.textContent = r.name + (r.truncated ? ' • обрізано до 20 000 символів' : '');
+        if (typeof r === 'string') { showAttachNotice(r); return; }
+        if (pinnedChars() + r.text.length > FILES_BUDGET) {
+          showAttachNotice('Файл завеликий: спільний ліміт закріплених файлів — 30 000 символів. Відкріпи інший файл або додай менший.');
+          return;
+        }
+        pinnedFiles.push(r);
+        renderFilesRow();
         input.focus();
       } catch (e: any) {
-        attachChip.hidden = true;
         showAttachNotice(`Не вдалося обробити файл: ${String(e?.message || e).slice(0, 120)}`);
       }
     };
@@ -223,10 +245,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       attachInput.value = ''; // allow re-picking the same file
       if (f) await handleFile(f);
     });
-    attachRemove.addEventListener('click', () => {
-      pendingAttachment = null;
-      attachChip.hidden = true;
-    });
+
 
     // drag & drop anywhere over the chat
     let dragDepth = 0;
@@ -634,15 +653,14 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       if (!msg || sending) return;
       sending = true;
       syncSend();
-      // Attachment v1: full file text is sealed into the message envelope; the
-      // bubble and the history keep only a short marker (the file is not re-sent
-      // on follow-ups — the вижимка/assistant answer carries what matters).
-      const att = pendingAttachment;
-      const sealedText = att ? composeWithAttachment(msg, att) : msg;
-      const bubbleLabel = att ? `${msg}\n${attachmentMarker(att)}` : msg; // NOT 'bubbleText' — that name is the WeakMap above
-      const histText = att ? `${msg} (студент додав файл: ${att.name})` : msg;
-      pendingAttachment = null;
-      attachChip.hidden = true;
+      // Pinned conversation files: the full text of every pinned file is
+      // re-sealed into EVERY request (files stay pinned for the whole
+      // conversation); the bubble and history keep only short markers.
+      const sealedText = pinnedFiles.length
+        ? pinnedFiles.reduce((acc, f) => acc + composePinnedAttachment(f), msg)
+        : msg;
+      const bubbleLabel = pinnedFiles.length ? `${msg}\n${pinnedFiles.map(attachmentMarker).join(' ')}` : msg; // NOT 'bubbleText' — that name is the WeakMap above
+      const histText = pinnedFiles.length ? `${msg} (закріплені файли: ${pinnedFiles.map((f) => f.name).join(', ')})` : msg;
       // show the user's bubble immediately and clear the input (plaintext never leaves the browser)
       greet?.remove();
       const div = document.createElement('div');
