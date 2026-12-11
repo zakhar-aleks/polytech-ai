@@ -103,17 +103,12 @@ function looksLikeText(s: string): boolean {
 }
 
 async function extractPdfText(f: File): Promise<string | string> {
-  let task: any = null;
   try {
     const pdfjs: any = await import('pdfjs-dist');
     const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
     pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
     const data = new Uint8Array(await f.arrayBuffer());
-    // pdfjs-dist v6: PDFDocumentProxy has NO .destroy() — teardown lives on
-    // the loading task. Calling doc.destroy() threw on every PDF and the
-    // catch below discarded already-extracted text as a hard error.
-    task = pdfjs.getDocument({ data });
-    const doc = await task.promise;
+    const doc = await pdfjs.getDocument({ data }).promise;
     const parts: string[] = [];
     for (let p = 1; p <= doc.numPages; p++) {
       const page = await doc.getPage(p);
@@ -122,13 +117,9 @@ async function extractPdfText(f: File): Promise<string | string> {
       parts.push(`— сторінка ${p} —\n${line}`);
       if (parts.join('\n').length > MAX_TEXT_CHARS) break; // stop early — we cap anyway
     }
-    const text = parts.join('\n');
-    // teardown is best-effort: never throw away extracted text because the
-    // worker refused to shut down
-    try { await task?.destroy?.(); } catch { /* worker already gone */ }
-    return text;
+    await doc.destroy();
+    return parts.join('\n');
   } catch (e: any) {
-    try { await task?.destroy?.(); } catch { /* ignore */ }
     return `Не вдалося прочитати PDF: ${String(e?.message || e).slice(0, 120)}`;
   }
 }
