@@ -55,6 +55,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     import { renderAnswerMath, wrapBareLatex } from '../lib/math';
     import { enhanceCodeBlocks } from '../lib/code';
     import { readAttachment, composeWithAttachment, attachmentMarker, Attachment } from '../lib/attach';
+    import { markdownToDocx } from '../lib/docx';
     import { fetchPqcKeys } from '../lib/pqc';
     import { loadPrefs, savePrefs, applyPrefs } from '../lib/prefs';
 
@@ -154,13 +155,13 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
       const printState: boolean[] = [];
       window.addEventListener('beforeprint', () => {
         printState.length = 0;
-        document.querySelectorAll('#messages details').forEach((d) => {
+        document.querySelectorAll('#messages details, .doc-view details').forEach((d) => {
           printState.push((d as HTMLDetailsElement).open);
           (d as HTMLDetailsElement).open = true;
         });
       });
       window.addEventListener('afterprint', () => {
-        document.querySelectorAll('#messages details').forEach((d, idx) => {
+        document.querySelectorAll('#messages details, .doc-view details').forEach((d, idx) => {
           if (idx < printState.length) (d as HTMLDetailsElement).open = printState[idx];
         });
       });
@@ -340,6 +341,64 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     // keep everything in sync in real time when the accessibility panel changes
     window.addEventListener('polytech-prefs-changed', () => { loadPrefs().then((p) => { applyPrefs(p); applySlowPref(p); }); });
 
+    // Document view: a long answer opens in a clean reading layout with export.
+    // The rendered bubble HTML is cloned (KaTeX/tables/collapse stay intact);
+    // exports are generated client-side from the raw markdown (bubbleText) —
+    // .docx via the store-only-zip writer in src/lib/docx.ts, zero dependencies.
+    let docOverlay: HTMLElement | null = null;
+    let docMarkdown = '';
+    const buildDocOverlay = (): HTMLElement => {
+      if (docOverlay) return docOverlay;
+      docOverlay = document.createElement('div');
+      docOverlay.className = 'doc-overlay';
+      docOverlay.innerHTML = `
+        <div class="doc-toolbar">
+          <div class="doc-actions">
+            <button type="button" class="btn small" data-doc="docx">Завантажити .docx</button>
+            <button type="button" class="btn small" data-doc="md">Завантажити .md</button>
+            <button type="button" class="btn small" data-doc="print">Друк / PDF</button>
+          </div>
+          <button type="button" class="doc-close" aria-label="Закрити документ">✕</button>
+        </div>
+        <article class="doc-view" id="doc-view"></article>`;
+      document.body.appendChild(docOverlay);
+      docOverlay.querySelector('.doc-close')!.addEventListener('click', closeDocView);
+      docOverlay.addEventListener('click', (e) => { if (e.target === docOverlay) closeDocView(); });
+      docOverlay.addEventListener('click', async (e) => {
+        const btn = (e.target as HTMLElement).closest('[data-doc]') as HTMLButtonElement | null;
+        if (!btn) return;
+        const kind = btn.dataset.doc;
+        if (kind === 'print') { window.print(); return; }
+        const base = docFileName(docMarkdown);
+        const blob = kind === 'md'
+          ? new Blob([docMarkdown], { type: 'text/markdown;charset=utf-8' })
+          : new Blob([markdownToDocx(docMarkdown) as unknown as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `${base}.${kind}`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      });
+      return docOverlay;
+    };
+    const closeDocView = () => { docOverlay?.setAttribute('hidden', ''); document.body.classList.remove('doc-open'); };
+    const docFileName = (md: string) => {
+      const first = md.split('\n').find((l) => l.trim() && !l.startsWith('#'))?.trim() || 'polytech-ai';
+      return first.replace(/[\\/:*?"<>|#]+/g, '').slice(0, 60).trim() || 'polytech-ai';
+    };
+    const openDocView = (bubble: HTMLElement) => {
+      const ov = buildDocOverlay();
+      docMarkdown = bubbleText.get(bubble) || bubble.textContent || '';
+      // clone the rendered bubble minus its action buttons — the document is
+      // read-only content, not an interactive message
+      const clone = bubble.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('.msg-actions, .stream-caret').forEach((n) => n.remove());
+      (ov.querySelector('#doc-view') as HTMLElement).innerHTML = clone.innerHTML;
+      ov.removeAttribute('hidden');
+      document.body.classList.add('doc-open');
+      ov.scrollTop = 0;
+    };
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && docOverlay?.hasAttribute('hidden') === false) closeDocView(); });
+
     function addActions(el: HTMLElement) {
       if (el.querySelector('.msg-actions')) return;
       const row = document.createElement('div');
@@ -364,7 +423,8 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         <button type="button" class="act" data-act="regen" aria-label="Згенерувати знову" title="Згенерувати знову">${ic('<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>')}</button>
         <button type="button" class="act" data-act="speak" aria-label="Прочитати вголос" title="Прочитати вголос"><span class="ic ic-speak">${ic('<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>')}</span><span class="ic ic-pause">${ic('<path d="M8 5v14"/><path d="M16 5v14"/>')}</span><span class="spinner" aria-hidden="true"></span></button>
         <button type="button" class="act" data-act="slow" aria-pressed="false" aria-label="Повільне озвучування (0,7×)" title="Повільне озвучування (0,7×)"><svg width="22" height="15" viewBox="0 0 256 175" fill="currentColor" aria-hidden="true"><use href="#svgrepo-307448"/></svg></button>
-        <button type="button" class="act" data-act="copy" aria-label="Скопіювати" title="Скопіювати">${ic('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>')}</button>`;
+        <button type="button" class="act" data-act="copy" aria-label="Скопіювати" title="Скопіювати">${ic('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>')}</button>
+        <button type="button" class="act" data-act="doc" aria-label="Відкрити як документ" title="Відкрити як документ (читання + завантаження .docx/.md)">${ic('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>')}</button>`;
       el.appendChild(row);
     }
 
@@ -559,6 +619,8 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         document.querySelectorAll<HTMLButtonElement>('[data-act="slow"]').forEach((b) => b.setAttribute('aria-pressed', String(slowOn)));
       } else if (act === 'copy') {
         try { await navigator.clipboard.writeText(text); btn.classList.add('on'); setTimeout(() => btn.classList.remove('on'), 600); } catch { /* clipboard unavailable */ }
+      } else if (act === 'doc') {
+        openDocView(bubble);
       } else if (act === 'speak') {
         if (speaking instanceof HTMLAudioElement) {
           // playing → pause/resume toggle (button shows a pause icon while playing)
