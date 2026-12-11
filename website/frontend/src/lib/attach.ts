@@ -75,7 +75,7 @@ export async function readAttachment(f: File, ocr?: OcrFn): Promise<Attachment |
     } else if (isPdf(f)) {
       const extracted = await extractPdfText(f);
       if (typeof extracted === 'string') return extracted; // hard error
-      text = extracted;
+      text = extracted.text;
       if (!text.trim()) {
         // scanned PDF — OCR fallback through the sealed endpoint
         if (!ocr) return 'У цьому PDF немає текстового шару (скан).';
@@ -102,7 +102,11 @@ function looksLikeText(s: string): boolean {
   return s.trim().length >= 10;
 }
 
-async function extractPdfText(f: File): Promise<string | string> {
+/** Success: { text }. Failure: a human-readable error string.
+ *  NB: never return the extracted text as a bare string — readAttachment
+ *  treats any string return as a hard error (that is how a whole PDF once
+ *  ended up rendered as a red error notice). */
+async function extractPdfText(f: File): Promise<{ text: string } | string> {
   let task: any = null;
   try {
     const pdfjs: any = await import('pdfjs-dist');
@@ -123,7 +127,7 @@ async function extractPdfText(f: File): Promise<string | string> {
     }
     const text = parts.join('\n');
     try { await task?.destroy?.(); } catch { /* worker already gone */ }
-    return text;
+    return { text };
   } catch (e: any) {
     try { await task?.destroy?.(); } catch { /* ignore */ }
     return `Не вдалося прочитати PDF: ${String(e?.message || e).slice(0, 120)}`;
