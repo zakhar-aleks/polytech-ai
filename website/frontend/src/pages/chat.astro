@@ -150,6 +150,45 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     });
     syncSend();
 
+    // Tooltips: one fixed-position element on <body>, positioned by JS above
+    // the hovered/focused [data-tip] element and clamped to the viewport. CSS
+    // ::after tooltips were tried twice and lost to the message bubbles'
+    // backdrop-filter stacking contexts (top edge clipped under the bubble).
+    const tipEl = document.createElement('div');
+    tipEl.className = 'app-tip';
+    tipEl.setAttribute('role', 'tooltip');
+    document.body.appendChild(tipEl);
+    let tipShownFor: HTMLElement | null = null;
+    const showTip = (el: HTMLElement) => {
+      const t = el.dataset.tip;
+      if (!t) return;
+      tipEl.textContent = t;
+      tipEl.classList.add('show');
+      const r = el.getBoundingClientRect();
+      tipEl.style.left = '0px';
+      tipEl.style.top = '0px'; // reset before measuring
+      const tw = tipEl.offsetWidth || 1;
+      const th = tipEl.offsetHeight || 1;
+      let left = r.left + r.width / 2 - tw / 2;
+      left = Math.min(Math.max(8, left), window.innerWidth - tw - 8);
+      let top = r.top - th - 8; // prefer above
+      if (top < 8) top = r.bottom + 8; // no room → below
+      tipEl.style.left = `${Math.round(left)}px`;
+      tipEl.style.top = `${Math.round(top)}px`;
+    };
+    const hideTip = () => { tipEl.classList.remove('show'); tipShownFor = null; };
+    document.addEventListener('pointerover', (e) => {
+      const el = (e.target as HTMLElement).closest?.('[data-tip]') as HTMLElement | null;
+      if (el && el !== tipShownFor) { tipShownFor = el; showTip(el); }
+      else if (!el && tipShownFor) hideTip();
+    });
+    document.addEventListener('focusin', (e) => {
+      const el = (e.target as HTMLElement).closest?.('[data-tip]') as HTMLElement | null;
+      if (el) { tipShownFor = el; showTip(el); }
+    });
+    document.addEventListener('focusout', hideTip);
+    window.addEventListener('scroll', hideTip, { capture: true, passive: true });
+
     // Printing: content of closed <details> never reaches the page — open every
     // collapsible for the print job and restore the previous state afterwards.
     {
