@@ -59,6 +59,13 @@ async function loadMermaid(): Promise<any> {
   return mermaidPromise;
 }
 
+/** Kick off the chunk download early (call as soon as a streamed answer
+ *  is known to contain a diagram — the ~700KB chunk then loads during the
+ *  remaining stream time instead of after the answer finishes). */
+export function preloadMermaid(): void {
+  loadMermaid().catch(() => { /* fallback keeps the code block */ });
+}
+
 export async function enhanceMermaid(root: HTMLElement | ParentNode): Promise<void> {
   const codes = root.querySelectorAll<HTMLElement>('pre.code-block code.lang-mermaid');
   if (!codes.length) return;

@@ -54,7 +54,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
     import { encryptText, decryptText, encryptBytes, decryptBytes, encryptTextV2, decryptTextV2, decryptTextV2Raw, renderSafe } from '../lib/crypto';
     import { renderAnswerMath, wrapBareLatex } from '../lib/math';
     import { enhanceCodeBlocks } from '../lib/code';
-    import { enhanceMermaid } from '../lib/mermaid';
+    import { enhanceMermaid, preloadMermaid } from '../lib/mermaid';
     import { readAttachment, composeWithAttachment, attachmentMarker, Attachment } from '../lib/attach';
     import { markdownToDocx } from '../lib/docx';
     import { fetchPqcKeys } from '../lib/pqc';
@@ -365,6 +365,11 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
         messages.insertAdjacentHTML('beforeend', (snap.bubbles as string[]).join(''));
         greet?.remove();
         await decryptBubbles(messages);
+        // restored bubbles may have been snapshotted BEFORE mermaid/highlight
+        // enhancement finished (data-dec makes decryptBubbles skip them), so run
+        // both enhancers over the whole log — idempotent (data-enhanced guards)
+        void enhanceMermaid(messages);
+        void enhanceCodeBlocks(messages);
         messages.scrollTop = messages.scrollHeight;
       } catch { try { localStorage.removeItem(CHAT_KEY); } catch { /* ignore */ } }
     }
@@ -812,6 +817,7 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
           el.dataset.promoted = '1'; // the answer renders INTO this bubble — finally() must not remove it
           let acc = '';
           let lastPaint = 0;
+          let mmPreloaded = false; // download the mermaid chunk as soon as a fence appears in the stream
           const paint = (force = false) => {
             const now = Date.now();
             if (!force && now - lastPaint < 120) return;
@@ -834,7 +840,14 @@ export const prerender = true; // static shell — auth is enforced by /api/* (c
               ? (j.sig ? await decryptTextV2(j.enc, j.sig, pqcKeys, pendingV2!) : await decryptTextV2Raw(j.enc, pendingV2!))
               : JSON.stringify(j);
             const p = JSON.parse(plain);
-            if (p.t === 'd') { acc += p.x; paint(); }
+            if (p.t === 'd') {
+              acc += p.x;
+              // the ~700KB mermaid chunk starts downloading the moment the
+              // stream reveals a diagram — it arrives during the remaining
+              // stream time, so finalize no longer waits for it
+              if (!mmPreloaded && acc.includes('```mermaid')) { mmPreloaded = true; preloadMermaid(); }
+              paint();
+            }
             else if (p.t === 'final') { finalPayload = p; finalEnc = j; }
             else if (p.t === 'err') { acc += `\n\n⚠️ ${p.m}`; paint(true); }
           };
